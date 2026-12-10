@@ -7,9 +7,12 @@
 运行 `gengxin` 时会：
 
 1. 进入 `~/buddycompile/`
-2. 执行 `sh scripts/build.sh --update ../openwrt 8`
-3. 将构建脚本的 stdout/stderr 原样输出到当前终端
-4. 构建成功后检查并列出 `~/openwrt/bin/targets/x86/64/` 的内容
+2. 执行 `git pull`
+3. 执行 `sh scripts/build.sh --update ../openwrt 8`
+4. 将 `git pull` 和构建脚本的 stdout/stderr 原样输出到当前终端
+5. 构建成功后检查并列出 `~/openwrt/bin/targets/x86/64/` 的内容
+
+`git pull` 或构建脚本任一步失败，程序都会立即以非零状态退出。
 
 > 说明：子进程无法改变父 shell 的当前工作目录，因此这里不会把你当前的终端真的 `cd` 到输出目录，而是校验并展示该目录。如果你希望结束后终端停留在输出目录，可以再告诉我，我可以改成输出可 `eval` 的 shell 命令。
 
@@ -39,7 +42,7 @@ gengxin --help
 
 ## Release
 
-推送 `v*` 标签后，GitHub Actions 会自动构建静态链接的 `x86_64-unknown-linux-musl` 二进制，并上传：
+推送 `v*` 标签，或推送 `release/v*` 分支后，GitHub Actions 会自动构建静态链接的 `x86_64-unknown-linux-musl` 二进制，创建对应 tag 的 release，并上传：
 
 - `gengxin-linux-x86_64`
 - `gengxin-linux-x86_64.sha256`

@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 const BUILD_SCRIPT: &str = "scripts/build.sh";
@@ -15,11 +15,35 @@ fn home_dir() -> Option<PathBuf> {
     env::var_os("HOME").map(PathBuf::from)
 }
 
+fn run_in_dir(program: &str, args: &[&str], dir: &Path) -> Result<(), String> {
+    let status = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .status()
+        .map_err(|error| format!("无法启动 {program}: {error}"))?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{program} 执行失败，退出码: {}",
+            status
+                .code()
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "未知".to_string())
+        ))
+    }
+}
+
 fn print_usage() {
     println!("用法: gengxin [选项]");
     println!();
     println!("无参数时执行 OpenWrt 更新构建：");
-    println!("  cd ~/buddycompile && sh scripts/build.sh --update ../openwrt 8");
+    println!("  cd ~/buddycompile && git pull");
+    println!("  sh scripts/build.sh --update ../openwrt 8");
     println!("然后检查并列出 ~/openwrt/bin/targets/x86/64 的内容。");
     println!();
     println!("选项:");
@@ -33,35 +57,28 @@ fn run() -> ExitCode {
     };
 
     let build_dir = home.join("buddycompile");
+    if !build_dir.is_dir() {
+        return fail(format!("目录不存在: {}", build_dir.display()));
+    }
+
+    println!("gengxin: 构建目录: {}", build_dir.display());
+    println!("gengxin: 执行: git pull");
+    if let Err(error) = run_in_dir("git", &["pull"], &build_dir) {
+        return fail(error);
+    }
+
     let script = build_dir.join(BUILD_SCRIPT);
     if !script.is_file() {
         return fail(format!("找不到构建脚本: {}", script.display()));
     }
 
-    println!("gengxin: 构建目录: {}", build_dir.display());
     println!("gengxin: 执行: sh {} --update ../openwrt 8", BUILD_SCRIPT);
-
-    let status = Command::new("sh")
-        .arg(BUILD_SCRIPT)
-        .args(["--update", "../openwrt", "8"])
-        .current_dir(&build_dir)
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .status();
-
-    match status {
-        Ok(status) if status.success() => {}
-        Ok(status) => {
-            return fail(format!(
-                "构建脚本执行失败，退出码: {}",
-                status
-                    .code()
-                    .map(|code| code.to_string())
-                    .unwrap_or_else(|| "未知".to_string())
-            ));
-        }
-        Err(error) => return fail(format!("无法启动构建脚本: {error}")),
+    if let Err(error) = run_in_dir(
+        "sh",
+        &[BUILD_SCRIPT, "--update", "../openwrt", "8"],
+        &build_dir,
+    ) {
+        return fail(error);
     }
 
     let output_dir = home.join(OUTPUT_DIR);
