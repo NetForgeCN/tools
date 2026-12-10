@@ -18,17 +18,21 @@
 
 ## Ubuntu 一键安装
 
-系统级安装（安装到 `/usr/local/bin/gengxin`）：
+推荐用户级安装（OpenWrt 构建请用普通用户执行）：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/install.sh | sh
+```
+
+会安装到 `~/.local/bin/gengxin`。如果该目录不在 PATH，脚本会给出提示。
+
+系统级安装（可选，安装到 `/usr/local/bin/gengxin`）：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/install.sh | sudo sh
 ```
 
-用户级安装（安装到 `~/.local/bin/gengxin`）：
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/install.sh | sh
-```
+**注意**：系统级安装只是让所有用户都能找到 `gengxin`，运行时仍然继承调用者权限，不会自动变成 root。`sudo` 只在写入系统目录时需要。OpenWrt 构建请直接运行 `gengxin`，不要运行 `sudo gengxin`。
 
 安装脚本会自动下载最新 release 的 Linux x86_64 二进制和 SHA256 校验文件，校验通过后才安装。
 

@@ -70,4 +70,6 @@ case ":$PATH:" in
         ;;
 esac
 
+echo "gengxin: 安装位置不决定运行权限；请用普通用户执行 gengxin，不要使用 sudo gengxin"
+
 "$install_dir/gengxin" --version
