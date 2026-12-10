@@ -40,6 +40,26 @@ gengxin --version
 gengxin --help
 ```
 
+## 卸载 / 清理装错的版本
+
+一键卸载（会检查 `/usr/local/bin/gengxin` 和 `~/.local/bin/gengxin`）：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/uninstall.sh | sudo sh
+```
+
+如果只想清理用户级安装：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/uninstall.sh | sh
+```
+
+脚本不会直接删除文件，而是把识别为 `gengxin` 的二进制移到 `~/.gengxin-uninstall-backup/<时间>/`，可随时恢复。它也会校验版本输出，避免误删其他程序；如需强制移走无法识别的文件，可加 `--force`。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/uninstall.sh | sh -s -- --yes
+```
+
 ## Release
 
 推送 `v*` 标签，或推送 `release/v*` 分支后，GitHub Actions 会自动构建静态链接的 `x86_64-unknown-linux-musl` 二进制，创建对应 tag 的 release，并上传：
