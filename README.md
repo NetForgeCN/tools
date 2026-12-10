@@ -42,22 +42,25 @@ gengxin --help
 
 ## 卸载 / 清理装错的版本
 
-一键卸载（会检查 `/usr/local/bin/gengxin` 和 `~/.local/bin/gengxin`）：
+推荐先下载再执行，避免确认输入与脚本 stdin 冲突：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/uninstall.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/uninstall.sh -o /tmp/gengxin-uninstall.sh
+sudo sh /tmp/gengxin-uninstall.sh
 ```
 
 如果只想清理用户级安装：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/uninstall.sh | sh
+sh /tmp/gengxin-uninstall.sh
 ```
 
 脚本不会直接删除文件，而是把识别为 `gengxin` 的二进制移到 `~/.gengxin-uninstall-backup/<时间>/`，可随时恢复。它也会校验版本输出，避免误删其他程序；如需强制移走无法识别的文件，可加 `--force`。
 
+免确认模式：
+
 ```sh
-curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/uninstall.sh | sh -s -- --yes
+sudo sh /tmp/gengxin-uninstall.sh --yes
 ```
 
 ## Release

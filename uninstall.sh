@@ -13,6 +13,15 @@ print_usage() {
     echo "  -h, --help   显示帮助"
 }
 
+read_answer() {
+    answer=""
+    if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+        IFS= read -r answer < /dev/tty || answer=""
+    else
+        IFS= read -r answer || answer=""
+    fi
+}
+
 for arg in "$@"; do
     case "$arg" in
         -y | --yes) ASSUME_YES=1 ;;
@@ -85,7 +94,7 @@ while IFS= read -r target; do
 
     if [ "$ASSUME_YES" -ne 1 ]; then
         printf '  确认移走? [y/N] '
-        read -r answer
+        read_answer
         case "$answer" in
             y | Y) ;;
             *)
