@@ -23,13 +23,16 @@ usage() {
     echo "  -V, --version  显示版本"
 }
 
-home_dir=${HOME:-}
-[ -n "$home_dir" ] || fail "环境变量 HOME 未设置，无法定位 ~ 目录"
+ensure_home() {
+    home_dir=${HOME:-}
+    [ -n "$home_dir" ] || fail "环境变量 HOME 未设置，无法定位 ~ 目录"
 
-build_dir="$home_dir/buddycompile"
-[ -d "$build_dir" ] || fail "目录不存在: $build_dir"
+    build_dir="$home_dir/buddycompile"
+    [ -d "$build_dir" ] || fail "目录不存在: $build_dir"
+}
 
 sync_tree() {
+    ensure_home
     [ -f "$build_dir/$SYNC_SCRIPT" ] || fail "找不到同步脚本: $build_dir/$SYNC_SCRIPT"
     echo "gengxin: 执行: sh $SYNC_SCRIPT ../openwrt（拉取本库 + 注入包 + 刷新菜单）"
     cd "$build_dir"
@@ -37,6 +40,7 @@ sync_tree() {
 }
 
 build() {
+    ensure_home
     echo "gengxin: 构建目录: $build_dir"
     echo "gengxin: 执行: git pull"
     cd "$build_dir"
