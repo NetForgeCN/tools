@@ -84,9 +84,17 @@ sh /tmp/gengxin-uninstall.sh
 sudo sh /tmp/gengxin-uninstall.sh --yes
 ```
 
-## Release
+## 自动发版
 
-推送 `v*` 标签，或推送 `release/v*` 分支后，GitHub Actions 会自动构建静态链接的 `x86_64-unknown-linux-musl` 二进制，创建对应 tag 的 release，并上传：
+每次推送到 `main`，GitHub Actions 都会自动构建静态链接的 `x86_64-unknown-linux-musl` 二进制并创建 release。版本规则：
+
+1. 提交信息里指定版本，例如 `feat: xxx version: 0.2.0` 或 `version=v0.2.0`，就使用指定版本
+2. 推送 `vX.Y.Z` 标签，就使用标签版本
+3. 以上都没有，则取最新 release 的补丁号 +1：例如 `v0.1.1` → `v0.1.2`
+
+版本号只在 CI 构建机里临时写入 `Cargo.toml`，不会回写仓库。并发提交会串行处理，避免版本冲突。
+
+每个 release 上传：
 
 - `gengxin-linux-x86_64`
 - `gengxin-linux-x86_64.sha256`

@@ -2,31 +2,75 @@ name: Release gengxin
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
-    branches:
-      - "release/*"
 
 permissions:
   contents: write
 
+concurrency:
+  group: gengxin-release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Resolve release tag
-        id: release_tag
+      - name: Resolve release version
+        id: version
         run: |
-          case "$GITHUB_REF" in
-            refs/tags/*) TAG="$GITHUB_REF_NAME" ;;
-            refs/heads/release/*) TAG="${GITHUB_REF_NAME#release/}" ;;
-            *) echo "Unsupported ref: $GITHUB_REF" >&2; exit 1 ;;
-          esac
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Release tag: $TAG"
+          set -euo pipefail
+
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            COMMIT_MSG=$(git log -1 --pretty=%B)
+            SPECIFIED=$(printf '%s\n' "$COMMIT_MSG" \
+              | grep -Eio 'version[:=][[:space:]]*v?[0-9]+\.[0-9]+\.[0-9]+' \
+              | head -n 1 || true)
+
+            if [[ -n "$SPECIFIED" ]]; then
+              VERSION=$(printf '%s' "$SPECIFIED" \
+                | grep -Eo 'v?[0-9]+\.[0-9]+\.[0-9]+' \
+                | head -n 1 \
+                | sed 's/^v//')
+            else
+              LATEST=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 \
+                --json tagName --jq '.[0].tagName // ""' || true)
+
+              if [[ "$LATEST" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+                MAJOR="${BASH_REMATCH[1]}"
+                MINOR="${BASH_REMATCH[2]}"
+                PATCH="${BASH_REMATCH[3]}"
+                VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+              else
+                VERSION=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
+              fi
+            fi
+          fi
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version: $VERSION" >&2
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Release version: $VERSION"
+
+      - name: Set build version
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          sed -i.bak -E "s|^version = \".*\"|version = \"${VERSION}\"|" Cargo.toml
+          rm -f Cargo.toml.bak
+          grep '^version = ' Cargo.toml
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -52,7 +96,7 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.release_tag.outputs.tag }}
+          tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
