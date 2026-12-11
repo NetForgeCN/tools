@@ -2,18 +2,36 @@
 set -eu
 
 REPO="NetForgeCN/tools"
-ASSET="gengxin-linux-x86_64"
 BASE="https://github.com/${REPO}/releases/latest/download"
+RUST_ASSET="gengxin-linux-x86_64"
+SHELL_ASSET="gengxin-sh"
+MODE="both"
 
-case "$(uname -s):$(uname -m)" in
-    Linux:x86_64 | Linux:amd64) ;;
-    *)
-        echo "gengxin: 仅支持 Linux x86_64，当前系统为 $(uname -s) $(uname -m)" >&2
-        exit 1
-        ;;
-esac
+usage() {
+    echo "用法: install.sh [选项]"
+    echo
+    echo "  --shell-only  只安装 shell 版 gengxin-sh"
+    echo "  --rust-only   只安装 Rust 版 gengxin"
+    echo "  -h, --help    显示帮助"
+}
 
-for command in curl mktemp install; do
+for arg in "$@"; do
+    case "$arg" in
+        --shell-only) MODE="shell" ;;
+        --rust-only) MODE="rust" ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "gengxin: 未知参数: $arg" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+for command in curl mktemp install awk; do
     if ! command -v "$command" >/dev/null 2>&1; then
         echo "gengxin: 缺少必要命令: $command" >&2
         exit 1
@@ -31,26 +49,45 @@ sha256_of() {
     fi
 }
 
-temp_dir=$(mktemp -d)
-trap 'rm -rf "$temp_dir"' EXIT HUP INT TERM
+download_verify() {
+    asset=$1
+    dest=$2
 
-echo "gengxin: 下载 ${ASSET} ..."
-curl -fL --retry 3 --proto '=https' --tlsv1.2 \
-    "$BASE/$ASSET" -o "$temp_dir/$ASSET"
+    echo "gengxin: 下载 ${asset} ..."
+    curl -fL --retry 3 --proto '=https' --tlsv1.2 \
+        "$BASE/$asset" -o "$temp_dir/$asset"
+    curl -fL --retry 3 --proto '=https' --tlsv1.2 \
+        "$BASE/$asset.sha256" -o "$temp_dir/$asset.sha256"
 
-echo "gengxin: 下载 SHA256 校验文件 ..."
-curl -fL --retry 3 --proto '=https' --tlsv1.2 \
-    "$BASE/$ASSET.sha256" -o "$temp_dir/$ASSET.sha256"
+    expected=$(awk '{print $1}' "$temp_dir/$asset.sha256")
+    actual=$(sha256_of "$temp_dir/$asset")
+    if [ "$expected" != "$actual" ]; then
+        echo "gengxin: $asset SHA256 校验失败" >&2
+        echo "  期望: $expected" >&2
+        echo "  实际: $actual" >&2
+        exit 1
+    fi
+    echo "gengxin: $asset SHA256 校验通过"
+    install -m 0755 "$temp_dir/$asset" "$dest"
+}
 
-expected=$(awk '{print $1}' "$temp_dir/$ASSET.sha256")
-actual=$(sha256_of "$temp_dir/$ASSET")
-if [ "$expected" != "$actual" ]; then
-    echo "gengxin: SHA256 校验失败" >&2
-    echo "  期望: $expected" >&2
-    echo "  实际: $actual" >&2
+IS_X86_LINUX=0
+case "$(uname -s):$(uname -m)" in
+    Linux:x86_64 | Linux:amd64) IS_X86_LINUX=1 ;;
+esac
+
+if [ "$MODE" = "rust" ] && [ "$IS_X86_LINUX" -ne 1 ]; then
+    echo "gengxin: Rust 版仅提供 Linux x86_64，当前系统不支持" >&2
     exit 1
 fi
-echo "gengxin: SHA256 校验通过"
+
+if [ "$MODE" = "both" ] && [ "$IS_X86_LINUX" -ne 1 ]; then
+    echo "gengxin: 当前系统不是 Linux x86_64，跳过 Rust 版，只安装 shell 版"
+    MODE="shell"
+fi
+
+temp_dir=$(mktemp -d)
+trap 'rm -rf "$temp_dir"' EXIT HUP INT TERM
 
 if [ "$(id -u)" -eq 0 ] || [ -w /usr/local/bin ]; then
     install_dir=/usr/local/bin
@@ -59,8 +96,15 @@ else
     mkdir -p "$install_dir"
 fi
 
-install -m 0755 "$temp_dir/$ASSET" "$install_dir/gengxin"
-echo "gengxin: 已安装到 $install_dir/gengxin"
+if [ "$MODE" = "shell" ] || [ "$MODE" = "both" ]; then
+    download_verify "$SHELL_ASSET" "$install_dir/gengxin-sh"
+    echo "gengxin: shell 版已安装到 $install_dir/gengxin-sh"
+fi
+
+if [ "$MODE" = "rust" ] || [ "$MODE" = "both" ]; then
+    download_verify "$RUST_ASSET" "$install_dir/gengxin"
+    echo "gengxin: Rust 版已安装到 $install_dir/gengxin"
+fi
 
 case ":$PATH:" in
     *":$install_dir:"*) ;;
@@ -70,6 +114,7 @@ case ":$PATH:" in
         ;;
 esac
 
-echo "gengxin: 安装位置不决定运行权限；请用普通用户执行 gengxin，不要使用 sudo gengxin"
+echo "gengxin: 安装位置不决定运行权限；请用普通用户执行，不要使用 sudo"
 
-"$install_dir/gengxin" --version
+[ -x "$install_dir/gengxin-sh" ] && "$install_dir/gengxin-sh" --version || true
+[ -x "$install_dir/gengxin" ] && "$install_dir/gengxin" --version || true

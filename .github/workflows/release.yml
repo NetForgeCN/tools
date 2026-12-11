@@ -69,8 +69,10 @@ jobs:
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           sed -i.bak -E "s|^version = \".*\"|version = \"${VERSION}\"|" Cargo.toml
-          rm -f Cargo.toml.bak
+          sed -i.bak -E "s|^VERSION=\".*\"|VERSION=\"${VERSION}\"|" gengxin.sh
+          rm -f Cargo.toml.bak gengxin.sh.bak
           grep '^version = ' Cargo.toml
+          grep '^VERSION=' gengxin.sh
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -89,9 +91,12 @@ jobs:
         run: |
           mkdir -p dist
           cp target/x86_64-unknown-linux-musl/release/gengxin dist/gengxin-linux-x86_64
+          cp gengxin.sh dist/gengxin-sh
           cd dist
           sha256sum gengxin-linux-x86_64 > gengxin-linux-x86_64.sha256
+          sha256sum gengxin-sh > gengxin-sh.sha256
           cat gengxin-linux-x86_64.sha256
+          cat gengxin-sh.sha256
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -102,3 +107,5 @@ jobs:
           files: |
             dist/gengxin-linux-x86_64
             dist/gengxin-linux-x86_64.sha256
+            dist/gengxin-sh
+            dist/gengxin-sh.sha256

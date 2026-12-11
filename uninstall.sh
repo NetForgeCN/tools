@@ -38,18 +38,22 @@ for arg in "$@"; do
     esac
 done
 
-find_targets() {
-    [ -e /usr/local/bin/gengxin ] || [ -L /usr/local/bin/gengxin ] &&
-        printf '%s\n' /usr/local/bin/gengxin
+check_target() {
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    printf '%s\n' "$1"
+}
 
-    [ -e "$HOME/.local/bin/gengxin" ] || [ -L "$HOME/.local/bin/gengxin" ] &&
-        printf '%s\n' "$HOME/.local/bin/gengxin"
+find_targets() {
+    check_target /usr/local/bin/gengxin
+    check_target /usr/local/bin/gengxin-sh
+    check_target "$HOME/.local/bin/gengxin"
+    check_target "$HOME/.local/bin/gengxin-sh"
 
     if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
         user_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6 || true)
         if [ -n "$user_home" ] && [ "$user_home" != "$HOME" ]; then
-            target="$user_home/.local/bin/gengxin"
-            [ -e "$target" ] || [ -L "$target" ] && printf '%s\n' "$target"
+            check_target "$user_home/.local/bin/gengxin"
+            check_target "$user_home/.local/bin/gengxin-sh"
         fi
     fi
 }
@@ -121,6 +125,7 @@ if [ "$created_backup_dir" -eq 1 ]; then
     echo "清理完成。备份目录: $backup_dir"
     echo "如需恢复:"
     echo "  cp '$backup_dir/gengxin' /usr/local/bin/gengxin"
+    echo "  cp '$backup_dir/gengxin-sh' /usr/local/bin/gengxin-sh"
     echo
     echo "如果你之前手动加过 PATH，请检查 ~/.bashrc / ~/.zshrc / ~/.profile 中的 \$HOME/.local/bin 行。"
 else
