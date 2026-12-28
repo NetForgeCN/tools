@@ -1,0 +1,122 @@
+#!/bin/sh
+set -eu
+
+REPO="NetForgeCN/tools"
+API="https://api.github.com/repos/${REPO}/releases?per_page=100"
+INSTALL_DIR="/usr/local/bin"
+PIN_TAG=""
+FORCE=0
+
+usage() {
+    echo "用法: install.sh [选项]"
+    echo
+    echo "  --tag TAG       指定 release tag（默认取最新 atom-v*）"
+    echo "  --dir DIR       安装目录（默认 /usr/local/bin）"
+    echo "  --force         允许覆盖 PATH 中已有的同名 atom 命令"
+    echo "  -h, --help      显示帮助"
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --tag)
+            [ "$#" -ge 2 ] || { echo "atom: --tag 缺少参数" >&2; exit 1; }
+            PIN_TAG="$2"
+            shift 2
+            ;;
+        --dir)
+            [ "$#" -ge 2 ] || { echo "atom: --dir 缺少参数" >&2; exit 1; }
+            INSTALL_DIR="$2"
+            shift 2
+            ;;
+        --force) FORCE=1; shift ;;
+        -h | --help) usage; exit 0 ;;
+        *) echo "atom: 未知参数: $1" >&2; usage >&2; exit 1 ;;
+    esac
+done
+
+if [ "$(uname -s)" != "Darwin" ]; then
+    echo "atom: 当前仅支持 macOS（检测到 $(uname -s)）" >&2
+    exit 1
+fi
+
+case "$(uname -m)" in
+    arm64 | aarch64) ASSET="atom-darwin-arm64" ;;
+    x86_64) ASSET="atom-darwin-x86_64" ;;
+    *) echo "atom: 不支持的架构: $(uname -m)" >&2; exit 1 ;;
+esac
+
+for command in curl mktemp install awk shasum; do
+    if ! command -v "$command" >/dev/null 2>&1; then
+        echo "atom: 缺少必要命令: $command" >&2
+        exit 1
+    fi
+done
+
+if command -v atom >/dev/null 2>&1; then
+    existing=$(command -v atom)
+    version=$(atom --version 2>/dev/null | head -n 1 || true)
+    case "$version" in
+        atom\ [0-9]*.[0-9]*.[0-9]*) ;;
+        *)
+            if [ "$FORCE" -ne 1 ]; then
+                echo "atom: PATH 中已存在同名命令 ${existing}（版本输出: ${version:-无}），拒绝覆盖" >&2
+                echo "atom: 如确认替换，请加 --force" >&2
+                exit 1
+            fi
+            echo "atom: --force 已启用，将覆盖 $existing"
+            ;;
+    esac
+fi
+
+resolve_latest_tag() {
+    if [ -n "$PIN_TAG" ]; then
+        printf '%s\n' "$PIN_TAG"
+        return
+    fi
+    json=$(curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "$API") || {
+        echo "atom: 无法查询最新 release" >&2
+        exit 1
+    }
+    tag=$(printf '%s\n' "$json" | awk '
+        /"tag_name":/ {
+            sub(/.*"tag_name"[[:space:]]*:[[:space:]]*"/, "")
+            sub(/".*/, "")
+            if (index($0, "atom-v") == 1) { print $0; exit }
+        }')
+    if [ -z "$tag" ]; then
+        echo "atom: 未找到 atom-v* 的 release" >&2
+        exit 1
+    fi
+    printf '%s\n' "$tag"
+}
+
+TAG=$(resolve_latest_tag)
+BASE="https://github.com/${REPO}/releases/download/${TAG}"
+echo "atom: 使用 release ${TAG}，资产 ${ASSET}"
+
+temp_dir=$(mktemp -d)
+trap 'rm -rf "$temp_dir"' EXIT HUP INT TERM
+
+curl -fL --retry 3 --proto '=https' --tlsv1.2 "$BASE/$ASSET" -o "$temp_dir/$ASSET"
+curl -fL --retry 3 --proto '=https' --tlsv1.2 "$BASE/$ASSET.sha256" -o "$temp_dir/$ASSET.sha256"
+
+expected=$(awk '{print $1}' "$temp_dir/$ASSET.sha256")
+actual=$(shasum -a 256 "$temp_dir/$ASSET" | awk '{print $1}')
+if [ "$expected" != "$actual" ]; then
+    echo "atom: SHA256 校验失败" >&2
+    echo "  期望: $expected" >&2
+    echo "  实际: $actual" >&2
+    exit 1
+fi
+echo "atom: SHA256 校验通过"
+
+mkdir -p "$INSTALL_DIR"
+install -m 0755 "$temp_dir/$ASSET" "$INSTALL_DIR/atom"
+echo "atom: 已安装到 $INSTALL_DIR/atom"
+
+case ":$PATH:" in
+    *":$INSTALL_DIR:"*) ;;
+    *) echo "atom: 请将 $INSTALL_DIR 加入 PATH" ;;
+esac
+
+"$INSTALL_DIR/atom" --version

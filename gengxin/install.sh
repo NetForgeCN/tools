@@ -2,29 +2,39 @@
 set -eu
 
 REPO="NetForgeCN/tools"
-BASE="https://github.com/${REPO}/releases/latest/download"
+API="https://api.github.com/repos/${REPO}/releases?per_page=100"
 RUST_ASSET="gengxin-linux-x86_64"
 SHELL_ASSET="gengxin-sh"
 MODE="both"
+PIN_TAG=""
 
 usage() {
     echo "用法: install.sh [选项]"
     echo
     echo "  --shell-only  只安装 shell 版 gengxin-sh"
     echo "  --rust-only   只安装 Rust 版 gengxin"
+    echo "  --tag TAG     指定 release tag（默认取最新 gengxin-v*）"
     echo "  -h, --help    显示帮助"
 }
 
-for arg in "$@"; do
-    case "$arg" in
-        --shell-only) MODE="shell" ;;
-        --rust-only) MODE="rust" ;;
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --shell-only) MODE="shell"; shift ;;
+        --rust-only) MODE="rust"; shift ;;
+        --tag)
+            if [ "$#" -lt 2 ]; then
+                echo "gengxin: --tag 需要一个参数" >&2
+                exit 1
+            fi
+            PIN_TAG="$2"
+            shift 2
+            ;;
         -h | --help)
             usage
             exit 0
             ;;
         *)
-            echo "gengxin: 未知参数: $arg" >&2
+            echo "gengxin: 未知参数: $1" >&2
             usage >&2
             exit 1
             ;;
@@ -48,6 +58,42 @@ sha256_of() {
         exit 1
     fi
 }
+
+resolve_latest_tag() {
+    prefix=$1
+    if [ -n "$PIN_TAG" ]; then
+        printf '%s\n' "$PIN_TAG"
+        return
+    fi
+
+    json=$(curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "$API") || {
+        echo "gengxin: 无法查询最新 release" >&2
+        exit 1
+    }
+    tag=$(printf '%s\n' "$json" | awk -v p="$prefix" '
+        /"tag_name":/ {
+            sub(/.*"tag_name"[[:space:]]*:[[:space:]]*"/, "")
+            sub(/".*/, "")
+            if (index($0, p) == 1) { print $0; exit }
+        }')
+    if [ -z "$tag" ]; then
+        tag=$(printf '%s\n' "$json" | awk '
+            /"tag_name":/ {
+                sub(/.*"tag_name"[[:space:]]*:[[:space:]]*"/, "")
+                sub(/".*/, "")
+                if ($0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) { print $0; exit }
+            }')
+    fi
+    if [ -z "$tag" ]; then
+        echo "gengxin: 未找到 ${prefix}* 的 release" >&2
+        exit 1
+    fi
+    printf '%s\n' "$tag"
+}
+
+TAG=$(resolve_latest_tag "gengxin-v")
+BASE="https://github.com/${REPO}/releases/download/${TAG}"
+echo "gengxin: 使用 release ${TAG}"
 
 download_verify() {
     asset=$1

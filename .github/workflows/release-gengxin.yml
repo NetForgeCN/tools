@@ -1,0 +1,125 @@
+name: Release gengxin
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "gengxin/**"
+      - ".github/workflows/release-gengxin.yml"
+    tags:
+      - "gengxin-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gengxin-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve release version
+        id: version
+        run: |
+          set -euo pipefail
+
+          if [[ "$GITHUB_REF" == refs/tags/gengxin-v* ]]; then
+            VERSION="${GITHUB_REF_NAME#gengxin-v}"
+          else
+            COMMIT_MSG=$(git log -1 --pretty=%B)
+            SPECIFIED=$(printf '%s\n' "$COMMIT_MSG" \
+              | grep -Eio 'version[:=][[:space:]]*v?[0-9]+\.[0-9]+\.[0-9]+' \
+              | head -n 1 || true)
+
+            if [[ -n "$SPECIFIED" ]]; then
+              VERSION=$(printf '%s' "$SPECIFIED" \
+                | grep -Eo 'v?[0-9]+\.[0-9]+\.[0-9]+' \
+                | head -n 1 \
+                | sed 's/^v//')
+            else
+              LATEST=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+                --json tagName --jq '[.[] | select(.tagName | startswith("gengxin-v"))] | .[0].tagName // ""' || true)
+
+              if [[ "$LATEST" =~ ^gengxin-v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+                MAJOR="${BASH_REMATCH[1]}"
+                MINOR="${BASH_REMATCH[2]}"
+                PATCH="${BASH_REMATCH[3]}"
+                VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+              else
+                LEGACY=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+                  --json tagName --jq '.[].tagName' \
+                  | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+                if [[ "$LEGACY" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+                  MAJOR="${BASH_REMATCH[1]}"
+                  MINOR="${BASH_REMATCH[2]}"
+                  PATCH="${BASH_REMATCH[3]}"
+                  VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+                else
+                  VERSION=$(awk -F'"' '/^version = /{print $2; exit}' gengxin/Cargo.toml)
+                fi
+              fi
+            fi
+          fi
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version: $VERSION" >&2
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=gengxin-v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Release version: gengxin-v$VERSION"
+
+      - name: Set build version
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          sed -i.bak -E "s|^version = \".*\"|version = \"${VERSION}\"|" gengxin/Cargo.toml
+          sed -i.bak -E "s|^VERSION=\".*\"|VERSION=\"${VERSION}\"|" gengxin/gengxin.sh
+          rm -f gengxin/Cargo.toml.bak gengxin/gengxin.sh.bak
+          grep '^version = ' gengxin/Cargo.toml
+          grep '^VERSION=' gengxin/gengxin.sh
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Install musl tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Build static binary
+        working-directory: gengxin
+        run: cargo build --release --target x86_64-unknown-linux-musl
+
+      - name: Prepare release assets
+        run: |
+          mkdir -p dist
+          cp gengxin/target/x86_64-unknown-linux-musl/release/gengxin dist/gengxin-linux-x86_64
+          cp gengxin/gengxin.sh dist/gengxin-sh
+          cd dist
+          sha256sum gengxin-linux-x86_64 > gengxin-linux-x86_64.sha256
+          sha256sum gengxin-sh > gengxin-sh.sha256
+          cat gengxin-linux-x86_64.sha256
+          cat gengxin-sh.sha256
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: |
+            dist/gengxin-linux-x86_64
+            dist/gengxin-linux-x86_64.sha256
+            dist/gengxin-sh
+            dist/gengxin-sh.sha256

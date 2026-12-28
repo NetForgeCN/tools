@@ -1,0 +1,11 @@
+[package]
+name = "atom"
+version = "0.1.0"
+edition = "2021"
+description = "Temporarily attach macOS to an atom FakeIP gateway"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"

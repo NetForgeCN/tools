@@ -1,22 +1,25 @@
-name: Release gengxin
+name: Release atom
 
 on:
   push:
     branches:
       - main
+    paths:
+      - "atom/**"
+      - ".github/workflows/release-atom.yml"
     tags:
-      - "v*"
+      - "atom-v*"
 
 permissions:
   contents: write
 
 concurrency:
-  group: gengxin-release
+  group: atom-release
   cancel-in-progress: false
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -28,8 +31,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" == refs/tags/atom-v* ]]; then
+            VERSION="${GITHUB_REF_NAME#atom-v}"
           else
             COMMIT_MSG=$(git log -1 --pretty=%B)
             SPECIFIED=$(printf '%s\n' "$COMMIT_MSG" \
@@ -42,16 +45,16 @@ jobs:
                 | head -n 1 \
                 | sed 's/^v//')
             else
-              LATEST=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 \
-                --json tagName --jq '.[0].tagName // ""' || true)
+              LATEST=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+                --json tagName --jq '[.[] | select(.tagName | startswith("atom-v"))] | .[0].tagName // ""' || true)
 
-              if [[ "$LATEST" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              if [[ "$LATEST" =~ ^atom-v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
                 MAJOR="${BASH_REMATCH[1]}"
                 MINOR="${BASH_REMATCH[2]}"
                 PATCH="${BASH_REMATCH[3]}"
                 VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
               else
-                VERSION=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
+                VERSION=$(awk -F'"' '/^version = /{print $2; exit}' atom/Cargo.toml)
               fi
             fi
           fi
@@ -62,41 +65,38 @@ jobs:
           fi
 
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Release version: $VERSION"
+          echo "tag=atom-v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Release version: atom-v$VERSION"
 
       - name: Set build version
         run: |
           VERSION="${{ steps.version.outputs.version }}"
-          sed -i.bak -E "s|^version = \".*\"|version = \"${VERSION}\"|" Cargo.toml
-          sed -i.bak -E "s|^VERSION=\".*\"|VERSION=\"${VERSION}\"|" gengxin.sh
-          rm -f Cargo.toml.bak gengxin.sh.bak
-          grep '^version = ' Cargo.toml
-          grep '^VERSION=' gengxin.sh
+          sed -i.bak -E "s|^version = \".*\"|version = \"${VERSION}\"|" atom/Cargo.toml
+          rm -f atom/Cargo.toml.bak
+          grep '^version = ' atom/Cargo.toml
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-unknown-linux-musl
 
-      - name: Install musl tools
+      - name: Add Apple targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Build universal binaries
+        working-directory: atom
         run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-
-      - name: Build static binary
-        run: cargo build --release --target x86_64-unknown-linux-musl
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
 
       - name: Prepare release assets
         run: |
           mkdir -p dist
-          cp target/x86_64-unknown-linux-musl/release/gengxin dist/gengxin-linux-x86_64
-          cp gengxin.sh dist/gengxin-sh
+          cp atom/target/aarch64-apple-darwin/release/atom dist/atom-darwin-arm64
+          cp atom/target/x86_64-apple-darwin/release/atom dist/atom-darwin-x86_64
           cd dist
-          sha256sum gengxin-linux-x86_64 > gengxin-linux-x86_64.sha256
-          sha256sum gengxin-sh > gengxin-sh.sha256
-          cat gengxin-linux-x86_64.sha256
-          cat gengxin-sh.sha256
+          shasum -a 256 atom-darwin-arm64 > atom-darwin-arm64.sha256
+          shasum -a 256 atom-darwin-x86_64 > atom-darwin-x86_64.sha256
+          cat atom-darwin-arm64.sha256
+          cat atom-darwin-x86_64.sha256
 
       - name: Publish release
         uses: softprops/action-gh-release@v3
@@ -105,7 +105,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
-            dist/gengxin-linux-x86_64
-            dist/gengxin-linux-x86_64.sha256
-            dist/gengxin-sh
-            dist/gengxin-sh.sha256
+            dist/atom-darwin-arm64
+            dist/atom-darwin-arm64.sha256
+            dist/atom-darwin-x86_64
+            dist/atom-darwin-x86_64.sha256
