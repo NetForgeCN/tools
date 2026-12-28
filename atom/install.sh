@@ -111,6 +111,14 @@ fi
 echo "atom: SHA256 校验通过"
 
 mkdir -p "$INSTALL_DIR"
+if [ ! -w "$INSTALL_DIR" ]; then
+    echo "atom: 安装目录 $INSTALL_DIR 不可写（当前用户 $(id -un)）" >&2
+    echo "atom: 请以 root 执行整个脚本：" >&2
+    echo "atom:   curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.sh | sudo sh" >&2
+    echo "atom: 或安装到用户目录（无需 sudo）：" >&2
+    echo "atom:   curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.sh | sh -s -- --dir \"\$HOME/.local/bin\"" >&2
+    exit 1
+fi
 install -m 0755 "$temp_dir/$ASSET" "$INSTALL_DIR/atom"
 echo "atom: 已安装到 $INSTALL_DIR/atom"
 

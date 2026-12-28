@@ -58,10 +58,16 @@ macOS 上把本机临时接入 atom 旁路由的 FakeIP 分流：**自动找到�
 ### 安装
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.sh | sudo sh
 ```
 
-按 `atom-v*` 取最新 Release，下载 `atom-darwin-arm64` 或 `atom-darwin-x86_64` 并用 `.sha256` 校验，装到 `/usr/local/bin/atom`。支持 `--tag atom-vX.Y.Z` 指定版本。安装前会检查 PATH 中是否已有同名 `atom` 命令，避免覆盖其它程序。
+注意 `sudo` 必须放在 `sh` 前面：`sudo curl ... | sh` 只提权 `curl`，`sh` 仍是普通用户，写 `/usr/local/bin` 会报 `Permission denied`。若不想用 root，可装到用户目录：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.sh | sh -s -- --dir "$HOME/.local/bin"
+```
+
+按 `atom-v*` 取最新 Release，下载 `atom-darwin-arm64` 或 `atom-darwin-x86_64` 并用 `.sha256` 校验，默认装到 `/usr/local/bin/atom`。支持 `--tag atom-vX.Y.Z` 指定版本。安装前会检查 PATH 中是否已有同名 `atom` 命令，避免覆盖其它程序。
 
 ### 使用
 
