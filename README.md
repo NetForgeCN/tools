@@ -83,7 +83,7 @@ atom uninstall                        # 先 restore，再移走二进制
 atom --version
 ```
 
-程序需要 root 权限（改 DNS 与路由），以普通用户运行时会自动 `exec sudo` 重跑自身。
+程序需要 root 权限（改 DNS 与路由），以普通用户运行时会自动 `exec sudo` 重跑自身；`atom status` 若因状态文件（`/var/db/atom/state.json`，0600）不可读也会自动提权，未配置时无需 sudo。
 
 `apply` 的执行顺序：
 

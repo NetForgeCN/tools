@@ -626,7 +626,16 @@ fn run() -> Result<(), String> {
             }
             apply(&opts)?;
         }
-        Action::Status => status(&opts)?,
+        Action::Status => {
+            // 状态文件为 root 0600；普通用户能读到时无需提权，读不到但文件存在时自动 sudo 重跑
+            if !opts.dry_run
+                && std::fs::metadata(state_path()).is_ok()
+                && std::fs::read_to_string(state_path()).is_err()
+            {
+                ensure_root();
+            }
+            status(&opts)?;
+        }
         Action::Restore => {
             if !opts.dry_run {
                 ensure_root();
