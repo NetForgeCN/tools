@@ -452,12 +452,14 @@ fn apply(opts: &Options) -> Result<(), String> {
     if !opts.no_check {
         platform::flush_dns();
         match platform::verify_http() {
-            Ok(true) => println!("atom: 端到端验证通过（无代理直连 Google 返回 200）"),
-            Ok(false) => {
-                let _ = rollback(&state, true);
-                return Err("端到端验证失败（无代理直连 Google 未返回 200），已恢复 DNS 并删除路由".into());
+            Ok(code) if code == "200" => {
+                println!("atom: 端到端检测通过（无代理直连 Google 返回 200）")
             }
-            Err(e) => println!("atom: 提示: 跳过端到端验证（{e}）"),
+            Ok(code) => println!(
+                "atom: 端到端检测未通过（无代理直连 Google 返回 {}，非 200），已保留 DNS 与路由，请检查节点与规则",
+                if code.is_empty() { "000" } else { &code }
+            ),
+            Err(e) => println!("atom: 提示: 跳过端到端检测（{e}）"),
         }
     }
     println!("atom: 完成。注意 DNS 为持久配置，路由为临时配置；重启或换网后请运行 atom status 并按提示处理。");
@@ -526,8 +528,11 @@ fn status(opts: &Options) -> Result<(), String> {
                     if probe { "正常" } else { "异常" }
                 );
                 match platform::verify_http() {
-                    Ok(true) => println!("atom: 连通性: 无代理直连 Google 返回 200"),
-                    Ok(false) => println!("atom: 连通性: 无代理直连 Google 失败"),
+                    Ok(code) => println!(
+                        "atom: 连通性检测: 无代理直连 Google 返回 {} [{}]",
+                        if code.is_empty() { "000" } else { &code },
+                        if code == "200" { "OK" } else { "异常" }
+                    ),
                     Err(_) => {}
                 }
             }
@@ -621,31 +626,19 @@ fn run() -> Result<(), String> {
         Action::Help => usage(),
         Action::Version => println!("atom {}", VERSION),
         Action::Apply => {
-            if !opts.dry_run {
-                ensure_root();
-            }
+            ensure_root();
             apply(&opts)?;
         }
         Action::Status => {
-            // 状态文件为 root 0600；普通用户能读到时无需提权，读不到但文件存在时自动 sudo 重跑
-            if !opts.dry_run
-                && std::fs::metadata(state_path()).is_ok()
-                && std::fs::read_to_string(state_path()).is_err()
-            {
-                ensure_root();
-            }
+            ensure_root();
             status(&opts)?;
         }
         Action::Restore => {
-            if !opts.dry_run {
-                ensure_root();
-            }
+            ensure_root();
             restore(opts.force)?;
         }
         Action::Uninstall => {
-            if !opts.dry_run {
-                ensure_root();
-            }
+            ensure_root();
             uninstall()?;
         }
     }
