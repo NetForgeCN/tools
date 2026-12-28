@@ -65,7 +65,7 @@ fn usage() {
     println!("  --service <名称>       手动指定网络服务（默认自动定位）");
     println!("  --fakeip-cidr <CIDR>   手动指定 FakeIP 网段（默认从 DNS 探测推导）");
     println!("  --force               允许覆盖外部修改或冲突路由");
-    println!("  --no-check            跳过端口与端到端连通性探测");
+    println!("  --no-check            跳过端口可达性探测");
     println!("  --dry-run             只推演并打印将要执行的系统变更，不实际修改");
     println!("  -y, --yes             卸载时跳过交互确认");
     println!("  -h, --help / -V, --version");
@@ -449,19 +449,6 @@ fn apply(opts: &Options) -> Result<(), String> {
     state.route_added_by_us = true;
     write_state(&state)?;
 
-    if !opts.no_check {
-        platform::flush_dns();
-        match platform::verify_http() {
-            Ok(code) if code == "200" => {
-                println!("atom: 端到端检测通过（无代理直连 Google 返回 200）")
-            }
-            Ok(code) => println!(
-                "atom: 端到端检测未通过（无代理直连 Google 返回 {}，非 200），已保留 DNS 与路由，请检查节点与规则",
-                if code.is_empty() { "000" } else { &code }
-            ),
-            Err(e) => println!("atom: 提示: 跳过端到端检测（{e}）"),
-        }
-    }
     println!("atom: 完成。注意 DNS 为持久配置，路由为临时配置；重启或换网后请运行 atom status 并按提示处理。");
     Ok(())
 }
@@ -527,14 +514,6 @@ fn status(opts: &Options) -> Result<(), String> {
                     st.target_ip,
                     if probe { "正常" } else { "异常" }
                 );
-                match platform::verify_http() {
-                    Ok(code) => println!(
-                        "atom: 连通性检测: 无代理直连 Google 返回 {} [{}]",
-                        if code.is_empty() { "000" } else { &code },
-                        if code == "200" { "OK" } else { "异常" }
-                    ),
-                    Err(_) => {}
-                }
             }
         }
     }

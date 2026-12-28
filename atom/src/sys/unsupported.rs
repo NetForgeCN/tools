@@ -35,9 +35,6 @@ pub fn query_a(_server_ip: &str, _domain: &str) -> Result<Vec<[u8; 4]>, String> 
 pub fn tcp_probe(_ip: &str, _port: u16) -> bool {
     false
 }
-pub fn verify_http() -> Result<bool, String> {
-    Err(unsupported())
-}
 pub fn current_timestamp() -> String {
     String::new()
 }

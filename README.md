@@ -91,8 +91,8 @@ atom --version
 2. 快照原 DNS 配置（DHCP 或手动服务器列表），写入状态文件 `/var/db/atom/state.json`（0600）。
 3. 修改该服务的 DNS 为目标 IP 并刷新 DNS 缓存。
 4. 向 atom DNS 采样 `www.google.com`、`www.youtube.com`、`dns.google`、`www.cloudflare.com` 的解析结果，从返回的 FakeIP 推导网段（优先匹配 `198.18.0.0/15` 等已知保留段，其次取公共前缀），并校验网段不会包含本机 IP、默认网关或 atom 自身。
-5. 添加该网段的静态路由到目标 IP；随后做端到端检测（无代理直连 Google，打印实际 HTTP 状态码）。
-6. 系统操作任一步失败自动回滚：**先恢复 DNS，再删除路由**，不会留下「DNS 返回 FakeIP 但路由已断」的黑洞；但端到端检测仅作状态提示，**不通过也不回滚**，方便排查节点或规则问题。
+5. 添加该网段的静态路由到目标 IP，完成。
+6. 系统操作任一步失败自动回滚：**先恢复 DNS，再删除路由**，不会留下「DNS 返回 FakeIP 但路由已断」的黑洞。程序不做端到端连通性检测，实际可用性请用 `curl --noproxy '*' -I https://www.google.com` 自行验证。
 
 ### 恢复与「临时」说明
 

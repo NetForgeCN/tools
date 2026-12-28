@@ -140,26 +140,6 @@ pub fn tcp_probe(ip: &str, port: u16) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(600)).is_ok()
 }
 
-/// 返回无代理直连 Google 的 HTTP 状态码（如 "200" 或 "000"），仅用于检测，不触发回滚
-pub fn verify_http() -> Result<String, String> {
-    let output = Command::new("curl")
-        .args([
-            "--noproxy",
-            "*",
-            "-sS",
-            "-m",
-            "8",
-            "-o",
-            "/dev/null",
-            "-w",
-            "%{http_code}",
-            "https://www.google.com",
-        ])
-        .output()
-        .map_err(|e| format!("无法启动 curl: {e}"))?;
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
-
 pub fn current_timestamp() -> String {
     run("date", &["+%Y-%m-%dT%H:%M:%S%z"]).unwrap_or_default().trim().to_string()
 }
