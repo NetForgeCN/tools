@@ -15,7 +15,7 @@ usage() {
     echo "用法: gengxin-sh [命令]"
     echo
     echo "命令（省略时默认为 build）:"
-    echo "  build        同步 + 编译，然后列出输出目录"
+    echo "  build        同步 + 编译，然后检查输出目录"
     echo "  sync         只同步源码树，不编译"
     echo
     echo "选项:"
@@ -54,14 +54,6 @@ build() {
     output_dir="$home_dir/$OUTPUT_DIR"
     [ -d "$output_dir" ] || fail "输出目录不存在: $output_dir"
     echo "gengxin: 输出目录: $output_dir"
-
-    entries=$(ls -A "$output_dir" | sort)
-    if [ -z "$entries" ]; then
-        echo "gengxin: 输出目录为空"
-    else
-        echo "gengxin: 输出目录内容:"
-        printf '%s\n' "$entries" | sed 's/^/  /'
-    fi
 
     echo "gengxin: 完成"
 }

@@ -1,5 +1,4 @@
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
@@ -69,7 +68,7 @@ fn print_usage() {
     println!();
     println!("命令（省略时默认为 build）:");
     println!("  build        同步 + 编译：git pull、注入包、规范化 .config、编译，");
-    println!("               然后检查并列出 ~/openwrt/bin/targets/x86/64 的内容");
+    println!("               然后检查 ~/openwrt/bin/targets/x86/64 是否存在");
     println!("  sync         只同步：git pull 本库，重新注入包到 ~/openwrt 并刷新菜单缓存，不编译");
     println!();
     println!("选项:");
@@ -116,25 +115,6 @@ fn build() -> ExitCode {
     }
 
     println!("gengxin: 输出目录: {}", output_dir.display());
-    match fs::read_dir(&output_dir) {
-        Ok(entries) => {
-            let mut names: Vec<String> = entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .collect();
-            names.sort();
-
-            if names.is_empty() {
-                println!("gengxin: 输出目录为空");
-            } else {
-                println!("gengxin: 输出目录内容:");
-                for name in names {
-                    println!("  {name}");
-                }
-            }
-        }
-        Err(error) => return fail(format!("无法读取输出目录: {error}")),
-    }
 
     println!("gengxin: 完成");
     ExitCode::SUCCESS

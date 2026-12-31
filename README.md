@@ -13,7 +13,7 @@
 
 自用的 OpenWrt 更新工具，两套并行：Rust 静态二进制 `gengxin` 与 POSIX shell 版 `gengxin-sh`，行为一致。
 
-- `gengxin build`（默认）：`cd ~/buddycompile` → `git pull` → `sh scripts/build.sh --update ../openwrt 8` → 列出 `~/openwrt/bin/targets/x86/64/`
+- `gengxin build`（默认）：`cd ~/buddycompile` → `git pull` → `sh scripts/build.sh --update ../openwrt 8` → 检查 `~/openwrt/bin/targets/x86/64/` 是否存在
 - `gengxin sync`：只执行 `scripts/sync.sh ../openwrt`，同步源码树、注入包、刷新菜单，不编译
 
 任一步失败立即退出。请用普通用户运行，不要 `sudo gengxin`。
