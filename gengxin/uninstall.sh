@@ -44,16 +44,17 @@ check_target() {
 }
 
 find_targets() {
-    check_target /usr/local/bin/gengxin
-    check_target /usr/local/bin/gengxin-sh
-    check_target "$HOME/.local/bin/gengxin"
-    check_target "$HOME/.local/bin/gengxin-sh"
+    for name in gengxin gengxin-sh anzhuang; do
+        check_target "/usr/local/bin/$name"
+        check_target "$HOME/.local/bin/$name"
+    done
 
     if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
         user_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6 || true)
         if [ -n "$user_home" ] && [ "$user_home" != "$HOME" ]; then
-            check_target "$user_home/.local/bin/gengxin"
-            check_target "$user_home/.local/bin/gengxin-sh"
+            for name in gengxin gengxin-sh anzhuang; do
+                check_target "$user_home/.local/bin/$name"
+            done
         fi
     fi
 }
@@ -61,7 +62,7 @@ find_targets() {
 targets=$(find_targets | sort -u)
 
 if [ -z "$targets" ]; then
-    echo "uninstall.sh: 未发现已安装的 gengxin"
+    echo "uninstall.sh: 未发现已安装的 gengxin 或 anzhuang"
     exit 0
 fi
 
@@ -75,11 +76,11 @@ while IFS= read -r target; do
 
     version=$("$target" --version 2>/dev/null | head -n 1 || true)
     case "$version" in
-        gengxin\ *)
+        gengxin\ * | anzhuang\ *)
             echo "  版本: $version"
             ;;
         *)
-            echo "  警告: 无法确认这是 gengxin（版本输出: ${version:-无}）"
+            echo "  警告: 无法确认这是 gengxin/anzhuang（版本输出: ${version:-无}）"
             if [ "$FORCE" -ne 1 ]; then
                 echo "  已跳过。如确需移走，请加 --force"
                 continue
@@ -126,6 +127,7 @@ if [ "$created_backup_dir" -eq 1 ]; then
     echo "如需恢复:"
     echo "  cp '$backup_dir/gengxin' /usr/local/bin/gengxin"
     echo "  cp '$backup_dir/gengxin-sh' /usr/local/bin/gengxin-sh"
+    echo "  cp '$backup_dir/anzhuang' /usr/local/bin/anzhuang"
     echo
     echo "如果你之前手动加过 PATH，请检查 ~/.bashrc / ~/.zshrc / ~/.profile 中的 \$HOME/.local/bin 行。"
 else

@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "gengxin/**"
+      - "anzhuang/**"
       - ".github/workflows/release-gengxin.yml"
     tags:
       - "gengxin-v*"
@@ -81,10 +82,13 @@ jobs:
       - name: Set build version
         run: |
           VERSION="${{ steps.version.outputs.version }}"
-          sed -i.bak -E "s|^version = \".*\"|version = \"${VERSION}\"|" gengxin/Cargo.toml
+          for toml in gengxin/Cargo.toml anzhuang/Cargo.toml; do
+            sed -i.bak -E "s|^version = \".*\"|version = \"${VERSION}\"|" "$toml"
+            rm -f "$toml.bak"
+            grep '^version = ' "$toml"
+          done
           sed -i.bak -E "s|^VERSION=\".*\"|VERSION=\"${VERSION}\"|" gengxin/gengxin.sh
-          rm -f gengxin/Cargo.toml.bak gengxin/gengxin.sh.bak
-          grep '^version = ' gengxin/Cargo.toml
+          rm -f gengxin/gengxin.sh.bak
           grep '^VERSION=' gengxin/gengxin.sh
 
       - name: Install Rust toolchain
@@ -97,20 +101,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
 
-      - name: Build static binary
-        working-directory: gengxin
-        run: cargo build --release --target x86_64-unknown-linux-musl
+      - name: Build static binaries
+        run: |
+          (cd gengxin && cargo build --release --target x86_64-unknown-linux-musl)
+          (cd anzhuang && cargo build --release --target x86_64-unknown-linux-musl)
 
       - name: Prepare release assets
         run: |
           mkdir -p dist
           cp gengxin/target/x86_64-unknown-linux-musl/release/gengxin dist/gengxin-linux-x86_64
           cp gengxin/gengxin.sh dist/gengxin-sh
+          cp anzhuang/target/x86_64-unknown-linux-musl/release/anzhuang dist/anzhuang-linux-x86_64
           cd dist
           sha256sum gengxin-linux-x86_64 > gengxin-linux-x86_64.sha256
           sha256sum gengxin-sh > gengxin-sh.sha256
+          sha256sum anzhuang-linux-x86_64 > anzhuang-linux-x86_64.sha256
           cat gengxin-linux-x86_64.sha256
           cat gengxin-sh.sha256
+          cat anzhuang-linux-x86_64.sha256
 
       - name: Publish release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
@@ -123,3 +131,5 @@ jobs:
             dist/gengxin-linux-x86_64.sha256
             dist/gengxin-sh
             dist/gengxin-sh.sha256
+            dist/anzhuang-linux-x86_64
+            dist/anzhuang-linux-x86_64.sha256

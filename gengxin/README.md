@@ -12,22 +12,25 @@
 
 任一步失败立即退出。请用普通用户运行，不要 `sudo gengxin`。
 
-## 安装
+## 安装（与 anzhuang 共用一套脚本）
 
-默认两套都装：
+默认一次安装/更新两个应用：`gengxin`（含 `gengxin-sh`）和 [`anzhuang`](../anzhuang/README.md)：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/gengxin/install.sh | sh
 ```
 
-只装 shell 版：
+只装某个应用或变体：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/gengxin/install.sh -o /tmp/gengxin-install.sh
-sh /tmp/gengxin-install.sh --shell-only
+sh /tmp/gengxin-install.sh --gengxin-only   # 只装 gengxin（含 gengxin-sh）
+sh /tmp/gengxin-install.sh --anzhuang-only  # 只装 anzhuang
+sh /tmp/gengxin-install.sh --shell-only     # 只装 shell 版 gengxin-sh
+sh /tmp/gengxin-install.sh --rust-only      # 只装 Rust 版 gengxin
 ```
 
-只装 Rust 版加 `--rust-only`。Rust 版仅支持 Linux x86_64；shell 版任何有 `sh`/`git` 的系统都能用。可用 `--tag gengxin-vX.Y.Z` 指定版本、`--dir DIR` 指定安装目录。
+Rust 版（`gengxin`、`anzhuang`）仅提供 Linux x86_64；shell 版任何有 `sh`/`git` 的系统都能用。可用 `--tag gengxin-vX.Y.Z` 指定版本、`--dir DIR` 指定安装目录。
 
 每次执行都会对比本地版本：**首次执行即安装，再次执行即更新**，并打印当前版本、新版本号与本次操作（首次安装 / 更新 / 已是最新）；默认沿用已有安装位置，不会装出两份。
 
@@ -43,7 +46,7 @@ gengxin --version
 
 ## 自动发版
 
-`release-gengxin.yml` 独立运行，只在 `gengxin/**` 改动或推送 `gengxin-v*` tag 时触发。版本规则：
+`release-gengxin.yml` 独立运行，在 `gengxin/**`、`anzhuang/**` 改动或推送 `gengxin-v*` tag 时触发。版本规则：
 
 1. commit message 带 `version: 0.2.0` 或 `version=v0.2.0`，用指定版本
 2. 推送 `gengxin-vX.Y.Z` tag，用 tag 版本
@@ -53,6 +56,7 @@ Release 包含：
 
 - `gengxin-linux-x86_64` / `.sha256`
 - `gengxin-sh` / `.sha256`
+- `anzhuang-linux-x86_64` / `.sha256`
 
 ## 卸载
 
@@ -61,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/gengxin/unins
 sudo sh /tmp/gengxin-uninstall.sh
 ```
 
-会同时处理 `gengxin` 和 `gengxin-sh`，移到备份目录而不是直接删除。
+会同时处理 `gengxin`、`gengxin-sh` 和 `anzhuang`，移到备份目录而不是直接删除。

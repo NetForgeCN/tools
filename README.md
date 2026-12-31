@@ -1,10 +1,11 @@
 # NetForgeCN/tools
 
-自用小工具集合。每个工具独立目录、独立安装脚本、独立发版流水线，互不干扰。
+自用小工具集合。`gengxin` 与 `anzhuang` 共用一套安装脚本和 `gengxin-v*` 发版流水线；`atom` 独立目录、独立安装脚本与 `atom-v*` 发版流水线，互不干扰。
 
 ## 工具导航
 
 - [gengxin — OpenWrt 编译与同步](#gengxin)
+- [anzhuang — Ubuntu 26 一键安装并编译 OpenWrt 固件](#anzhuang)
 - [atom — macOS FakeIP 分流临时切换](#atom)
 
 ---
@@ -24,7 +25,7 @@
 curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/gengxin/install.sh | sh
 ```
 
-默认两套都装；`--shell-only` 只装 shell 版，`--rust-only` 只装 Rust 版，`--tag gengxin-vX.Y.Z` 指定版本，`--dir DIR` 指定安装目录。Rust 版仅提供 Linux x86_64，shell 版任何有 `sh`/`git` 的系统都能用。
+这一套安装脚本默认同时安装/更新两个应用：`gengxin`（含 `gengxin-sh`）与 [anzhuang](#anzhuang)。`--gengxin-only` / `--anzhuang-only` 只装其中一个，`--shell-only` / `--rust-only` 只装 gengxin 的对应变体，`--tag gengxin-vX.Y.Z` 指定版本，`--dir DIR` 指定安装目录。Rust 版仅提供 Linux x86_64，shell 版任何有 `sh`/`git` 的系统都能用。
 
 脚本每次执行都会查询最新 `gengxin-v*` Release 并对比本地版本：**首次执行即安装，再次执行即更新**，并打印当前版本、新版本号与本次操作（首次安装 / 更新 / 已是最新）；默认沿用已有安装位置，不会装出两份。
 
@@ -45,11 +46,43 @@ curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/gengxin/unins
 sudo sh /tmp/gengxin-uninstall.sh
 ```
 
-同时处理 `gengxin` 与 `gengxin-sh`，移到备份目录而不是直接删除。
+同时处理 `gengxin`、`gengxin-sh` 与 `anzhuang`，移到备份目录而不是直接删除。
 
 ### 发版
 
-`.github/workflows/release-gengxin.yml` 独立运行，按 `gengxin-vX.Y.Z` 发版，资产为 `gengxin-linux-x86_64`、`gengxin-sh` 及对应 `.sha256`。详见 [gengxin/README.md](gengxin/README.md)。
+`.github/workflows/release-gengxin.yml` 独立运行，按 `gengxin-vX.Y.Z` 发版，资产为 `gengxin-linux-x86_64`、`gengxin-sh`、`anzhuang-linux-x86_64` 及对应 `.sha256`。详见 [gengxin/README.md](gengxin/README.md)。
+
+---
+
+## anzhuang
+
+Ubuntu 26 系列 x86_64 上的**一键安装/首次编译**工具，对应 `openwrt` 库日更流水线的本地版本：自动安装宿主编译依赖 → 自动拉 `buddycompile` → 校验并使用 `buddycompile/configs/user.config` → 拉固定版本 OpenWrt 源码并注入包 → 编译出完整固件。日常更新已有固件仍用 `gengxin`，两者程序逻辑互不干扰。
+
+### 前置条件（不满足即报错退出）
+
+1. **必须是 Ubuntu 26 系列**（如 26.04 LTS x86_64）：宿主依赖包清单与 apt 包名、glibc / ncurses / 内核头文件版本只在 Ubuntu 26 系列上验证过，其它系统会出现依赖缺失或工具链不兼容，因此主动拒绝执行。
+2. **`~/openwrt` 必须不存在**：`anzhuang` 需要从 `buddycompile/pins/openwrt.mk` 固定的 tag/commit 全新 clone；已有旧树、旧 `.config` 或漂移 HEAD 会导致固定版本校验失败或产出不可预期固件。若已存在，程序会打印详细原因与手工备份/删除命令后退出，需用户手工处理后再执行。
+
+### 安装
+
+与 `gengxin` 共用同一套脚本（默认两个应用都装）：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/gengxin/install.sh | sh
+```
+
+只装 `anzhuang` 加 `--anzhuang-only`；详见 [gengxin 安装](#安装)。
+
+### 使用
+
+```sh
+anzhuang                # 默认并行数 8
+anzhuang --jobs 16      # 指定并行数（1-128）
+anzhuang --dry-run      # 只做前置检查并打印计划，不改动系统
+anzhuang --version
+```
+
+请用普通用户运行，不要 `sudo anzhuang`；宿主依赖需要提权时由 `buddycompile/scripts/01-env.sh` 自行处理。产物在 `~/openwrt/bin/targets/x86/64/`，主镜像为 `openwrt-x86-64-generic-squashfs-combined-efi.img.gz`。详见 [anzhuang/README.md](anzhuang/README.md)。
 
 ---
 
