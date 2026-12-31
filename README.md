@@ -24,7 +24,9 @@
 curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/gengxin/install.sh | sh
 ```
 
-默认两套都装；`--shell-only` 只装 shell 版，`--rust-only` 只装 Rust 版，`--tag gengxin-vX.Y.Z` 指定版本。Rust 版仅提供 Linux x86_64，shell 版任何有 `sh`/`git` 的系统都能用。
+默认两套都装；`--shell-only` 只装 shell 版，`--rust-only` 只装 Rust 版，`--tag gengxin-vX.Y.Z` 指定版本，`--dir DIR` 指定安装目录。Rust 版仅提供 Linux x86_64，shell 版任何有 `sh`/`git` 的系统都能用。
+
+脚本每次执行都会查询最新 `gengxin-v*` Release 并对比本地版本：**首次执行即安装，再次执行即更新**，并打印当前版本、新版本号与本次操作（首次安装 / 更新 / 已是最新）；默认沿用已有安装位置，不会装出两份。
 
 ### 使用
 
@@ -67,7 +69,9 @@ curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.
 curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.sh | sh -s -- --dir "$HOME/.local/bin"
 ```
 
-按 `atom-v*` 取最新 Release，下载 `atom-darwin-arm64` 或 `atom-darwin-x86_64` 并用 `.sha256` 校验，默认装到 `/usr/local/bin/atom`。支持 `--tag atom-vX.Y.Z` 指定版本。安装前会检查 PATH 中是否已有同名 `atom` 命令，避免覆盖其它程序。
+按 `atom-v*` 取最新 Release，下载 `atom-darwin-arm64` 或 `atom-darwin-x86_64` 并用 `.sha256` 校验，默认装到 `/usr/local/bin/atom`。支持 `--tag atom-vX.Y.Z` 指定版本、`--dir DIR` 指定安装目录。安装前会检查 PATH 中是否已有同名 `atom` 命令，避免覆盖其它程序。
+
+脚本每次执行都会对比本地版本：**首次执行即安装，再次执行即更新**，并打印当前版本、新版本号与本次操作（首次安装 / 更新 / 已是最新）；未指定 `--dir` 时沿用已有安装位置，不会装出两份。
 
 ### 使用
 

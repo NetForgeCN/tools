@@ -27,7 +27,9 @@ curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/gengxin/insta
 sh /tmp/gengxin-install.sh --shell-only
 ```
 
-只装 Rust 版加 `--rust-only`。Rust 版仅支持 Linux x86_64；shell 版任何有 `sh`/`git` 的系统都能用。可用 `--tag gengxin-vX.Y.Z` 指定版本。
+只装 Rust 版加 `--rust-only`。Rust 版仅支持 Linux x86_64；shell 版任何有 `sh`/`git` 的系统都能用。可用 `--tag gengxin-vX.Y.Z` 指定版本、`--dir DIR` 指定安装目录。
+
+每次执行都会对比本地版本：**首次执行即安装，再次执行即更新**，并打印当前版本、新版本号与本次操作（首次安装 / 更新 / 已是最新）；默认沿用已有安装位置，不会装出两份。
 
 ## 使用
 

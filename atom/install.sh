@@ -3,15 +3,17 @@ set -eu
 
 REPO="NetForgeCN/tools"
 API="https://api.github.com/repos/${REPO}/releases?per_page=100"
-INSTALL_DIR="/usr/local/bin"
+INSTALL_DIR=""
 PIN_TAG=""
 FORCE=0
 
 usage() {
     echo "用法: install.sh [选项]"
     echo
+    echo "  首次执行本脚本即安装，再次执行即更新到最新 Release。"
+    echo
     echo "  --tag TAG       指定 release tag（默认取最新 atom-v*）"
-    echo "  --dir DIR       安装目录（默认 /usr/local/bin）"
+    echo "  --dir DIR       安装目录（默认沿用已安装位置，否则 /usr/local/bin）"
     echo "  --force         允许覆盖 PATH 中已有的同名 atom 命令"
     echo "  -h, --help      显示帮助"
 }
@@ -45,27 +47,49 @@ case "$(uname -m)" in
     *) echo "atom: 不支持的架构: $(uname -m)" >&2; exit 1 ;;
 esac
 
-for command in curl mktemp install awk shasum; do
+for command in curl mktemp install awk sed shasum; do
     if ! command -v "$command" >/dev/null 2>&1; then
         echo "atom: 缺少必要命令: $command" >&2
         exit 1
     fi
 done
 
+version_from_tag() {
+    printf '%s\n' "$1" | sed 's/^atom-v//; s/^v//'
+}
+
+version_from_bin() {
+    bin=$1
+    [ -x "$bin" ] || return 0
+    "$bin" --version 2>/dev/null | sed -n 's/.*atom \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true
+}
+
+# 同名命令检测：允许覆盖本工具旧版，拒绝覆盖其它 atom 程序
+EXISTING_PATH=""
+EXISTING_VERSION=""
 if command -v atom >/dev/null 2>&1; then
-    existing=$(command -v atom)
-    version=$(atom --version 2>/dev/null | head -n 1 || true)
-    case "$version" in
-        atom\ [0-9]*.[0-9]*.[0-9]*) ;;
-        *)
-            if [ "$FORCE" -ne 1 ]; then
-                echo "atom: PATH 中已存在同名命令 ${existing}（版本输出: ${version:-无}），拒绝覆盖" >&2
-                echo "atom: 如确认替换，请加 --force" >&2
-                exit 1
-            fi
-            echo "atom: --force 已启用，将覆盖 $existing"
-            ;;
+    EXISTING_PATH=$(command -v atom)
+    EXISTING_VERSION=$(version_from_bin "$EXISTING_PATH")
+    if [ -z "$EXISTING_VERSION" ]; then
+        version=$(atom --version 2>/dev/null | head -n 1 || true)
+        if [ "$FORCE" -ne 1 ]; then
+            echo "atom: PATH 中已存在同名命令 ${EXISTING_PATH}（版本输出: ${version:-无}），拒绝覆盖" >&2
+            echo "atom: 如确认替换，请加 --force" >&2
+            exit 1
+        fi
+        echo "atom: --force 已启用，将覆盖 ${EXISTING_PATH}"
+        EXISTING_VERSION=""
+    fi
+fi
+
+# 安装目录策略：显式 --dir > 沿用已安装位置 > 默认 /usr/local/bin
+if [ -z "$INSTALL_DIR" ] && [ -n "$EXISTING_PATH" ]; then
+    case "$EXISTING_PATH" in
+        */*) INSTALL_DIR="${EXISTING_PATH%/*}" ;;
     esac
+fi
+if [ -z "$INSTALL_DIR" ]; then
+    INSTALL_DIR="/usr/local/bin"
 fi
 
 resolve_latest_tag() {
@@ -91,8 +115,30 @@ resolve_latest_tag() {
 }
 
 TAG=$(resolve_latest_tag)
+TARGET_VERSION=$(version_from_tag "$TAG")
+if [ -z "$TARGET_VERSION" ]; then
+    echo "atom: 无法从 tag ${TAG} 解析版本号" >&2
+    exit 1
+fi
 BASE="https://github.com/${REPO}/releases/download/${TAG}"
-echo "atom: 使用 release ${TAG}，资产 ${ASSET}"
+
+# 当前版本只看目标安装目录；未指定 --dir 时 INSTALL_DIR 已沿用了 PATH 中的已安装位置
+CURRENT_VERSION=""
+if [ -x "$INSTALL_DIR/atom" ]; then
+    CURRENT_VERSION=$(version_from_bin "$INSTALL_DIR/atom")
+fi
+
+if [ -z "$CURRENT_VERSION" ]; then
+    ACTION="首次安装"
+elif [ "$CURRENT_VERSION" = "$TARGET_VERSION" ]; then
+    ACTION="已是最新版本，重新校验安装 (${CURRENT_VERSION})"
+else
+    ACTION="更新已安装的工具 (${CURRENT_VERSION} -> ${TARGET_VERSION})"
+fi
+
+echo "atom: 当前版本: ${CURRENT_VERSION:-未安装}${CURRENT_VERSION:+ (${INSTALL_DIR}/atom)}"
+echo "atom: 新版本号: ${TARGET_VERSION} (${TAG})"
+echo "atom: 操作: ${ACTION}，资产 ${ASSET}"
 
 temp_dir=$(mktemp -d)
 trap 'rm -rf "$temp_dir"' EXIT HUP INT TERM
@@ -110,9 +156,8 @@ if [ "$expected" != "$actual" ]; then
 fi
 echo "atom: SHA256 校验通过"
 
-mkdir -p "$INSTALL_DIR"
-if [ ! -w "$INSTALL_DIR" ]; then
-    echo "atom: 安装目录 $INSTALL_DIR 不可写（当前用户 $(id -un)）" >&2
+if ! mkdir -p "$INSTALL_DIR" 2>/dev/null || [ ! -w "$INSTALL_DIR" ]; then
+    echo "atom: 安装目录 ${INSTALL_DIR} 不可写（当前用户 $(id -un)）" >&2
     echo "atom: 请以 root 执行整个脚本：" >&2
     echo "atom:   curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.sh | sudo sh" >&2
     echo "atom: 或安装到用户目录（无需 sudo）：" >&2
@@ -120,7 +165,7 @@ if [ ! -w "$INSTALL_DIR" ]; then
     exit 1
 fi
 install -m 0755 "$temp_dir/$ASSET" "$INSTALL_DIR/atom"
-echo "atom: 已安装到 $INSTALL_DIR/atom"
+echo "atom: 已安装到 $INSTALL_DIR/atom（版本 ${TARGET_VERSION}）"
 
 case ":$PATH:" in
     *":$INSTALL_DIR:"*) ;;
