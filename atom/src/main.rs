@@ -476,7 +476,7 @@ fn status(opts: &Options) -> Result<(), String> {
                 "atom: 状态: 未由 atom 配置（当前 DNS: {}）",
                 dns.map(|d| d.to_string()).unwrap_or_else(|| "未知".into())
             );
-            println!("atom: 使用: atom <IP>  # 例如 atom 192.168.1.113");
+            println!("atom: 使用: atom <IP>  # 例如 atom 192.0.2.10");
         }
         Some(st) => {
             let current_dns = platform::get_dns(&st.service).unwrap_or_else(|_| DnsMode::Dhcp);

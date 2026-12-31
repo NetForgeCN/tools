@@ -7,6 +7,7 @@
 - [gengxin — OpenWrt 编译与同步](#gengxin)
 - [anzhuang — Ubuntu 26 一键安装并编译 OpenWrt 固件](#anzhuang)
 - [atom — macOS FakeIP 分流临时切换](#atom)
+- [签名与验签](#签名与验签)
 
 ---
 
@@ -109,11 +110,11 @@ curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.
 ### 使用
 
 ```sh
-atom 192.168.1.113                    # 快捷配置，等价于 atom apply 192.168.1.113
-atom apply 192.168.1.113              # 完整流程
-atom apply 192.168.1.113 --service "Ethernet"       # 手动指定网络服务
-atom apply 192.168.1.113 --fakeip-cidr 198.18.0.0/15 # 手动指定 FakeIP 网段
-atom --dry-run 192.168.1.113          # 只推演变更，不实际修改系统
+atom 192.0.2.10                    # 快捷配置，等价于 atom apply 192.0.2.10
+atom apply 192.0.2.10              # 完整流程
+atom apply 192.0.2.10 --service "Ethernet"       # 手动指定网络服务
+atom apply 192.0.2.10 --fakeip-cidr 198.18.0.0/15 # 手动指定 FakeIP 网段
+atom --dry-run 192.0.2.10          # 只推演变更，不实际修改系统
 atom status                           # 查看期望状态 vs 实际状态、漂移与连通性
 atom restore                          # 只撤销网络改动，保留程序
 atom uninstall                        # 先 restore，再移走二进制
@@ -124,7 +125,7 @@ atom --version
 
 `apply` 的执行顺序：
 
-1. 通过 `route -n get default` + `networksetup -listnetworkserviceorder` + `networksetup -getinfo` 自动定位当前联网服务（能区分同一 `en0` 上的 PPPoE 与 Ethernet），并预检目标 IP 的 53/7890 端口与 DNS 响应。
+1. 通过 `route -n get default` + `networksetup -listnetworkserviceorder` + `networksetup -getinfo` 自动定位当前联网服务（能区分同一网卡上的 PPPoE 与 Ethernet），并预检目标 IP 的 53/7890 端口与 DNS 响应。
 2. 快照原 DNS 配置（DHCP 或手动服务器列表），写入状态文件 `/var/db/atom/state.json`（0600）。
 3. 修改该服务的 DNS 为目标 IP 并刷新 DNS 缓存。
 4. 向 atom DNS 采样 `www.google.com`、`www.youtube.com`、`dns.google`、`www.cloudflare.com` 的解析结果，从返回的 FakeIP 推导网段（优先匹配 `198.18.0.0/15` 等已知保留段，其次取公共前缀），并校验网段不会包含本机 IP、默认网关或 atom 自身。
@@ -145,4 +146,32 @@ atom --version
 
 ### 发版
 
-`.github/workflows/release-atom.yml` 独立运行，在 `macOS` 上构建 arm64/x86_64，按 `atom-vX.Y.Z` 发版，资产为 `atom-darwin-arm64`、`atom-darwin-x86_64` 及对应 `.sha256`。源码零第三方 crate，纯 Rust std；平台相关调用集中在 `src/sys/darwin.rs`，便于后续扩展其它平台。
+`.github/workflows/release-atom.yml` 独立运行，在 `macOS` 上构建 arm64/x86_64，按 `atom-vX.Y.Z` 发版，资产为 `atom-darwin-arm64`、`atom-darwin-x86_64`、对应 `.sha256` 与 `.sigstore.json`，以及 `install.sh` 与其签名。源码零第三方 crate，纯 Rust std；平台相关调用集中在 `src/sys/darwin.rs`，便于后续扩展其它平台。
+
+---
+
+## 签名与验签
+
+所有 Release 资产（含 `install.sh`）在发版 CI 中用 [sigstore/cosign](https://github.com/sigstore/cosign) v3.1.7 无密钥签名（GitHub OIDC，无需长期私钥），产出 `<asset>.sigstore.json` bundle，内含签名、Fulcio 短期证书与 Rekor 透明日志证明。SHA256 只防传输损坏；签名额外证明资产确实由本仓库的指定 workflow 构建，提供独立于 Release 内容的信任锚。
+
+**安装脚本强制验签**：下载资产后先用 cosign 校验 bundle，再核对 SHA256，任一失败即拒绝安装。cosign 是必需依赖，解析顺序为：
+
+1. `--cosign-bin PATH` 或 `COSIGN_BIN` 环境变量
+2. 系统 PATH 中的 `cosign`
+3. 自动下载 `sigstore/cosign` v3.1.7 对应平台二进制到临时目录，并用脚本内置的官方 SHA256 校验（macOS arm64/amd64、Linux x86_64/arm64）
+
+验签约束：`--certificate-oidc-issuer https://token.actions.githubusercontent.com`，身份正则为 `^https://github.com/NetForgeCN/tools/\.github/workflows/release-(atom|gengxin)\.yml@refs/(heads/main|tags/(atom|gengxin)-v[0-9]+\.[0-9]+\.[0-9]+)$`。启用签名之前的旧 Release 无 bundle，安装脚本会拒绝并提示升级。
+
+如需对安装脚本本身先验签再执行，可固定到某个已签名 tag：
+
+```sh
+TAG=atom-v0.1.8
+BASE="https://github.com/NetForgeCN/tools/releases/download/${TAG}"
+curl -fsSL "$BASE/install.sh" -o /tmp/install.sh
+curl -fsSL "$BASE/install.sh.sigstore.json" -o /tmp/install.sh.sigstore.json
+cosign verify-blob \
+  --bundle /tmp/install.sh.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/NetForgeCN/tools/\.github/workflows/release-(atom|gengxin)\.yml@refs/(heads/main|tags/(atom|gengxin)-v[0-9]+\.[0-9]+\.[0-9]+)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  /tmp/install.sh && sh /tmp/install.sh
+```

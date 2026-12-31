@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 concurrency:
   group: gengxin-release
@@ -96,6 +97,11 @@ jobs:
         with:
           targets: x86_64-unknown-linux-musl
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: "v3.1.7"
+
       - name: Install musl tools
         run: |
           sudo apt-get update
@@ -112,6 +118,7 @@ jobs:
           cp gengxin/target/x86_64-unknown-linux-musl/release/gengxin dist/gengxin-linux-x86_64
           cp gengxin/gengxin.sh dist/gengxin-sh
           cp anzhuang/target/x86_64-unknown-linux-musl/release/anzhuang dist/anzhuang-linux-x86_64
+          cp gengxin/install.sh dist/install.sh
           cd dist
           sha256sum gengxin-linux-x86_64 > gengxin-linux-x86_64.sha256
           sha256sum gengxin-sh > gengxin-sh.sha256
@@ -119,6 +126,15 @@ jobs:
           cat gengxin-linux-x86_64.sha256
           cat gengxin-sh.sha256
           cat anzhuang-linux-x86_64.sha256
+
+      - name: Sign release assets with cosign
+        run: |
+          set -euo pipefail
+          for file in dist/*; do
+            [ -f "$file" ] || continue
+            cosign sign-blob --yes --bundle "${file}.sigstore.json" "$file"
+          done
+          ls -la dist
 
       - name: Publish release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
@@ -129,7 +145,12 @@ jobs:
           files: |
             dist/gengxin-linux-x86_64
             dist/gengxin-linux-x86_64.sha256
+            dist/gengxin-linux-x86_64.sigstore.json
             dist/gengxin-sh
             dist/gengxin-sh.sha256
+            dist/gengxin-sh.sigstore.json
             dist/anzhuang-linux-x86_64
             dist/anzhuang-linux-x86_64.sha256
+            dist/anzhuang-linux-x86_64.sigstore.json
+            dist/install.sh
+            dist/install.sh.sigstore.json

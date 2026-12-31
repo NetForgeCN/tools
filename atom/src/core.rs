@@ -777,10 +777,10 @@ mod tests {
 
     #[test]
     fn ipv4_parsing() {
-        assert_eq!(parse_ipv4("192.168.1.113"), Some([192, 168, 1, 113]));
-        assert_eq!(parse_ipv4("192.168.001.1"), None);
+        assert_eq!(parse_ipv4("192.0.2.10"), Some([192, 0, 2, 10]));
+        assert_eq!(parse_ipv4("192.0.002.1"), None);
         assert_eq!(parse_ipv4("256.1.1.1"), None);
-        assert_eq!(parse_ipv4("192.168.1"), None);
+        assert_eq!(parse_ipv4("192.0.2"), None);
     }
 
     #[test]
@@ -800,50 +800,50 @@ mod tests {
             [198, 18, 0, 87],
             [198, 18, 0, 6],
         ];
-        let cidr = derive_fakeip_cidr(&samples, [192, 168, 1, 105], [192, 168, 1, 1], [192, 168, 1, 113])
+        let cidr = derive_fakeip_cidr(&samples, [198, 51, 100, 105], [192, 0, 2, 1], [192, 0, 2, 10])
             .unwrap();
         assert_eq!(cidr, "198.18.0.0/15");
     }
 
     #[test]
     fn fakeip_derivation_rejects_unsafe_range() {
-        let samples = [[192, 168, 1, 2], [192, 168, 1, 8]];
-        assert!(derive_fakeip_cidr(&samples, [192, 168, 1, 105], [192, 168, 1, 1], [192, 168, 1, 113]).is_err());
+        let samples = [[198, 51, 100, 2], [198, 51, 100, 8]];
+        assert!(derive_fakeip_cidr(&samples, [198, 51, 100, 105], [192, 0, 2, 1], [192, 0, 2, 10]).is_err());
     }
 
     #[test]
     fn service_order_parsing() {
         let text = "An asterisk (*) denotes that a network service is disabled.\n\
-                    (1) PPPoE\n(Hardware Port: Ethernet, Device: en0)\n\n\
-                    (2) Ethernet\n(Hardware Port: Ethernet, Device: en0)\n\n\
-                    (8) SFM\n(Hardware Port: io.nekohasekai.sfavt, Device: )\n";
+                    (1) PPPoE\n(Hardware Port: Ethernet, Device: en1)\n\n\
+                    (2) Ethernet\n(Hardware Port: Ethernet, Device: en1)\n\n\
+                    (8) Wi-Fi\n(Hardware Port: Wi-Fi, Device: )\n";
         let services = parse_network_service_order(text);
         assert_eq!(services.len(), 3);
         assert_eq!(services[0].name, "PPPoE");
-        assert_eq!(services[0].device, "en0");
+        assert_eq!(services[0].device, "en1");
         assert_eq!(services[1].name, "Ethernet");
         assert_eq!(services[2].device, "");
     }
 
     #[test]
     fn getinfo_and_dns_parsing() {
-        let info = parse_getinfo("DHCP Configuration\nIP address: 192.168.1.105\nSubnet mask: 255.255.255.0\nRouter: 192.168.1.1\n");
-        assert_eq!(info.ip.as_deref(), Some("192.168.1.105"));
-        assert_eq!(info.router.as_deref(), Some("192.168.1.1"));
+        let info = parse_getinfo("DHCP Configuration\nIP address: 198.51.100.105\nSubnet mask: 255.255.255.0\nRouter: 192.0.2.1\n");
+        assert_eq!(info.ip.as_deref(), Some("198.51.100.105"));
+        assert_eq!(info.router.as_deref(), Some("192.0.2.1"));
         assert!(info.dhcp);
         assert_eq!(parse_dns_servers("There aren't any DNS Servers set on Ethernet.\n"), DnsMode::Dhcp);
-        assert_eq!(parse_dns_servers("192.168.1.113\n8.8.8.8\n"), DnsMode::Servers(vec!["192.168.1.113".into(), "8.8.8.8".into()]));
+        assert_eq!(parse_dns_servers("192.0.2.10\n8.8.8.8\n"), DnsMode::Servers(vec!["192.0.2.10".into(), "8.8.8.8".into()]));
     }
 
     #[test]
     fn netstat_and_default_route_parsing() {
-        let text = "Routing tables\n\nInternet:\nDestination Gateway Flags Netif Expire\ndefault 192.168.1.1 UGScg en0\n198.18.0/15 192.168.1.113 UGSc en0\n";
+        let text = "Routing tables\n\nInternet:\nDestination Gateway Flags Netif Expire\ndefault 192.0.2.1 UGScg en1\n198.18.0/15 192.0.2.10 UGSc en1\n";
         let routes = parse_netstat_routes(text);
         assert_eq!(routes.len(), 2);
-        assert_eq!(find_route(&routes, parse_cidr("198.18.0.0/15").unwrap()).unwrap().gateway, "192.168.1.113");
-        let dr = parse_default_route("   gateway: 192.168.1.1\n interface: en0\n").unwrap();
-        assert_eq!(dr.gateway, "192.168.1.1");
-        assert_eq!(dr.interface, "en0");
+        assert_eq!(find_route(&routes, parse_cidr("198.18.0.0/15").unwrap()).unwrap().gateway, "192.0.2.10");
+        let dr = parse_default_route("   gateway: 192.0.2.1\n interface: en1\n").unwrap();
+        assert_eq!(dr.gateway, "192.0.2.1");
+        assert_eq!(dr.interface, "en1");
     }
 
     #[test]
@@ -866,9 +866,9 @@ mod tests {
             version: 1,
             platform: "darwin".into(),
             service: "Ethernet".into(),
-            interface: "en0".into(),
+            interface: "en1".into(),
             original_dns: DnsMode::Dhcp,
-            target_ip: "192.168.1.113".into(),
+            target_ip: "192.0.2.10".into(),
             fakeip_cidr: "198.18.0.0/15".into(),
             fakeip_samples: vec!["198.18.0.2".into(), "198.18.0.8".into()],
             route_added_by_us: true,

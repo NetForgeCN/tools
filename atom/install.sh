@@ -6,16 +6,22 @@ API="https://api.github.com/repos/${REPO}/releases?per_page=100"
 INSTALL_DIR=""
 PIN_TAG=""
 FORCE=0
+COSIGN_VERSION="v3.1.7"
+COSIGN_BASE="https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}"
+COSIGN_IDENTITY_REGEXP='^https://github.com/NetForgeCN/tools/\.github/workflows/release-(atom|gengxin)\.yml@refs/(heads/main|tags/(atom|gengxin)-v[0-9]+\.[0-9]+\.[0-9]+)$'
+COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
 usage() {
     echo "用法: install.sh [选项]"
     echo
     echo "  首次执行本脚本即安装，再次执行即更新到最新 Release。"
+    echo "  所有下载资产均经 cosign 验签（GitHub OIDC 无密钥签名）后才会安装。"
     echo
-    echo "  --tag TAG       指定 release tag（默认取最新 atom-v*）"
-    echo "  --dir DIR       安装目录（默认沿用已安装位置，否则 /usr/local/bin）"
-    echo "  --force         允许覆盖 PATH 中已有的同名 atom 命令"
-    echo "  -h, --help      显示帮助"
+    echo "  --tag TAG         指定 release tag（默认取最新 atom-v*）"
+    echo "  --dir DIR         安装目录（默认沿用已安装位置，否则 /usr/local/bin）"
+    echo "  --cosign-bin PATH 指定 cosign 路径（也可用 COSIGN_BIN 环境变量）"
+    echo "  --force           允许覆盖 PATH 中已有的同名 atom 命令"
+    echo "  -h, --help        显示帮助"
 }
 
 while [ "$#" -gt 0 ]; do
@@ -28,6 +34,11 @@ while [ "$#" -gt 0 ]; do
         --dir)
             [ "$#" -ge 2 ] || { echo "atom: --dir 缺少参数" >&2; exit 1; }
             INSTALL_DIR="$2"
+            shift 2
+            ;;
+        --cosign-bin)
+            [ "$#" -ge 2 ] || { echo "atom: --cosign-bin 缺少参数" >&2; exit 1; }
+            COSIGN_BIN="$2"
             shift 2
             ;;
         --force) FORCE=1; shift ;;
@@ -53,6 +64,84 @@ for command in curl mktemp install awk sed shasum; do
         exit 1
     fi
 done
+
+# macOS 自带 curl 在 --retry 遇到 404 时可能返回 0，需同时确认文件非空
+download() {
+    url=$1
+    dest=$2
+    if ! curl -fL --retry 3 --proto '=https' --tlsv1.2 "$url" -o "$dest" || [ ! -s "$dest" ]; then
+        echo "atom: 下载失败: $url" >&2
+        return 1
+    fi
+}
+
+# cosign 为必需依赖：优先显式指定，其次 PATH，否则自动下载固定版本并校验哈希
+ensure_cosign() {
+    if [ -n "${COSIGN_BIN:-}" ]; then
+        if [ ! -x "$COSIGN_BIN" ]; then
+            echo "atom: COSIGN_BIN 不可执行: $COSIGN_BIN" >&2
+            exit 1
+        fi
+        echo "atom: 使用指定 cosign: $COSIGN_BIN"
+        return
+    fi
+    if command -v cosign >/dev/null 2>&1; then
+        COSIGN_BIN=$(command -v cosign)
+        echo "atom: 使用系统 cosign: $COSIGN_BIN"
+        return
+    fi
+
+    case "$(uname -s):$(uname -m)" in
+        Darwin:arm64)
+            cosign_asset="cosign-darwin-arm64"
+            cosign_sha="b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522" ;;
+        Darwin:x86_64)
+            cosign_asset="cosign-darwin-amd64"
+            cosign_sha="95e7b4de8ede9874d7e3550e80ba792341490fa6ad33b8dd704dec9fa86943b6" ;;
+        Linux:x86_64)
+            cosign_asset="cosign-linux-amd64"
+            cosign_sha="51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe" ;;
+        Linux:arm64 | Linux:aarch64)
+            cosign_asset="cosign-linux-arm64"
+            cosign_sha="c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977" ;;
+        *)
+            echo "atom: 未找到 cosign，且当前平台不支持自动下载；请安装 cosign 或设置 COSIGN_BIN" >&2
+            exit 1 ;;
+    esac
+
+    echo "atom: 未找到 cosign，自动下载 ${COSIGN_VERSION} (${cosign_asset}) ..."
+    download "$COSIGN_BASE/$cosign_asset" "$temp_dir/cosign" || {
+        echo "atom: 下载 cosign 失败；请安装 cosign 或设置 COSIGN_BIN" >&2
+        exit 1
+    }
+    got=$(shasum -a 256 "$temp_dir/cosign" | awk '{print $1}')
+    if [ "$got" != "$cosign_sha" ]; then
+        echo "atom: cosign 二进制 SHA256 校验失败（期望 $cosign_sha，实际 $got）" >&2
+        exit 1
+    fi
+    chmod +x "$temp_dir/cosign"
+    COSIGN_BIN="$temp_dir/cosign"
+}
+
+verify_signature() {
+    file=$1
+    bundle="${file}.sigstore.json"
+    asset_name=$(basename "$file")
+    if ! download "$BASE/${asset_name}.sigstore.json" "$bundle"; then
+        echo "atom: 未找到 ${asset_name}.sigstore.json 签名文件" >&2
+        echo "atom: 该 Release 早于 cosign 签名启用，请升级到已签名版本" >&2
+        exit 1
+    fi
+    if ! "$COSIGN_BIN" verify-blob \
+        --bundle "$bundle" \
+        --certificate-identity-regexp "$COSIGN_IDENTITY_REGEXP" \
+        --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
+        "$file"; then
+        echo "atom: ${asset_name} cosign 签名校验失败，拒绝安装" >&2
+        exit 1
+    fi
+    echo "atom: ${asset_name} cosign 签名校验通过"
+}
 
 version_from_tag() {
     printf '%s\n' "$1" | sed 's/^atom-v//; s/^v//'
@@ -152,8 +241,11 @@ echo "atom: 操作: ${ACTION}，资产 ${ASSET}"
 temp_dir=$(mktemp -d)
 trap 'rm -rf "$temp_dir"' EXIT HUP INT TERM
 
-curl -fL --retry 3 --proto '=https' --tlsv1.2 "$BASE/$ASSET" -o "$temp_dir/$ASSET"
-curl -fL --retry 3 --proto '=https' --tlsv1.2 "$BASE/$ASSET.sha256" -o "$temp_dir/$ASSET.sha256"
+ensure_cosign
+
+download "$BASE/$ASSET" "$temp_dir/$ASSET" || exit 1
+download "$BASE/$ASSET.sha256" "$temp_dir/$ASSET.sha256" || exit 1
+verify_signature "$temp_dir/$ASSET"
 
 expected=$(awk '{print $1}' "$temp_dir/$ASSET.sha256")
 actual=$(shasum -a 256 "$temp_dir/$ASSET" | awk '{print $1}')

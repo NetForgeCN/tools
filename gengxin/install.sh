@@ -10,20 +10,26 @@ APP_MODE="all"
 MODE="both"
 PIN_TAG=""
 INSTALL_DIR=""
+COSIGN_VERSION="v3.1.7"
+COSIGN_BASE="https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}"
+COSIGN_IDENTITY_REGEXP='^https://github.com/NetForgeCN/tools/\.github/workflows/release-(atom|gengxin)\.yml@refs/(heads/main|tags/(atom|gengxin)-v[0-9]+\.[0-9]+\.[0-9]+)$'
+COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
 usage() {
     echo "用法: install.sh [选项]"
     echo
     echo "  一次安装/更新两个应用：gengxin（含 gengxin-sh）与 anzhuang。"
     echo "  首次执行本脚本即安装，再次执行即更新到最新 Release。"
+    echo "  所有下载资产均经 cosign 验签（GitHub OIDC 无密钥签名）后才会安装。"
     echo
-    echo "  --gengxin-only  只安装 gengxin 应用（含 gengxin-sh）"
-    echo "  --anzhuang-only 只安装 anzhuang（仅 Linux x86_64）"
-    echo "  --shell-only    只安装 shell 版 gengxin-sh"
-    echo "  --rust-only     只安装 Rust 版 gengxin"
-    echo "  --tag TAG       指定 release tag（默认取最新 gengxin-v*）"
-    echo "  --dir DIR       安装目录（默认沿用已安装位置，否则 /usr/local/bin 或 ~/.local/bin）"
-    echo "  -h, --help      显示帮助"
+    echo "  --gengxin-only    只安装 gengxin 应用（含 gengxin-sh）"
+    echo "  --anzhuang-only   只安装 anzhuang（仅 Linux x86_64）"
+    echo "  --shell-only      只安装 shell 版 gengxin-sh"
+    echo "  --rust-only       只安装 Rust 版 gengxin"
+    echo "  --tag TAG         指定 release tag（默认取最新 gengxin-v*）"
+    echo "  --dir DIR         安装目录（默认沿用已安装位置，否则 /usr/local/bin 或 ~/.local/bin）"
+    echo "  --cosign-bin PATH 指定 cosign 路径（也可用 COSIGN_BIN 环境变量）"
+    echo "  -h, --help        显示帮助"
 }
 
 while [ "$#" -gt 0 ]; do
@@ -46,6 +52,14 @@ while [ "$#" -gt 0 ]; do
                 exit 1
             fi
             INSTALL_DIR="$2"
+            shift 2
+            ;;
+        --cosign-bin)
+            if [ "$#" -lt 2 ]; then
+                echo "gengxin: --cosign-bin 需要一个参数" >&2
+                exit 1
+            fi
+            COSIGN_BIN="$2"
             shift 2
             ;;
         -h | --help)
@@ -76,6 +90,84 @@ sha256_of() {
         echo "gengxin: 缺少 sha256sum 或 shasum，无法校验下载文件" >&2
         exit 1
     fi
+}
+
+# macOS 自带 curl 在 --retry 遇到 404 时可能返回 0，需同时确认文件非空
+download() {
+    url=$1
+    dest=$2
+    if ! curl -fL --retry 3 --proto '=https' --tlsv1.2 "$url" -o "$dest" || [ ! -s "$dest" ]; then
+        echo "gengxin: 下载失败: $url" >&2
+        return 1
+    fi
+}
+
+# cosign 为必需依赖：优先显式指定，其次 PATH，否则自动下载固定版本并校验哈希
+ensure_cosign() {
+    if [ -n "${COSIGN_BIN:-}" ]; then
+        if [ ! -x "$COSIGN_BIN" ]; then
+            echo "gengxin: COSIGN_BIN 不可执行: $COSIGN_BIN" >&2
+            exit 1
+        fi
+        echo "gengxin: 使用指定 cosign: $COSIGN_BIN"
+        return
+    fi
+    if command -v cosign >/dev/null 2>&1; then
+        COSIGN_BIN=$(command -v cosign)
+        echo "gengxin: 使用系统 cosign: $COSIGN_BIN"
+        return
+    fi
+
+    case "$(uname -s):$(uname -m)" in
+        Darwin:arm64)
+            cosign_asset="cosign-darwin-arm64"
+            cosign_sha="b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522" ;;
+        Darwin:x86_64)
+            cosign_asset="cosign-darwin-amd64"
+            cosign_sha="95e7b4de8ede9874d7e3550e80ba792341490fa6ad33b8dd704dec9fa86943b6" ;;
+        Linux:x86_64)
+            cosign_asset="cosign-linux-amd64"
+            cosign_sha="51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe" ;;
+        Linux:arm64 | Linux:aarch64)
+            cosign_asset="cosign-linux-arm64"
+            cosign_sha="c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977" ;;
+        *)
+            echo "gengxin: 未找到 cosign，且当前平台不支持自动下载；请安装 cosign 或设置 COSIGN_BIN" >&2
+            exit 1 ;;
+    esac
+
+    echo "gengxin: 未找到 cosign，自动下载 ${COSIGN_VERSION} (${cosign_asset}) ..."
+    download "$COSIGN_BASE/$cosign_asset" "$temp_dir/cosign" || {
+        echo "gengxin: 下载 cosign 失败；请安装 cosign 或设置 COSIGN_BIN" >&2
+        exit 1
+    }
+    got=$(sha256_of "$temp_dir/cosign")
+    if [ "$got" != "$cosign_sha" ]; then
+        echo "gengxin: cosign 二进制 SHA256 校验失败（期望 $cosign_sha，实际 $got）" >&2
+        exit 1
+    fi
+    chmod +x "$temp_dir/cosign"
+    COSIGN_BIN="$temp_dir/cosign"
+}
+
+verify_signature() {
+    file=$1
+    bundle="${file}.sigstore.json"
+    asset_name=$(basename "$file")
+    if ! download "$BASE/${asset_name}.sigstore.json" "$bundle"; then
+        echo "gengxin: 未找到 ${asset_name}.sigstore.json 签名文件" >&2
+        echo "gengxin: 该 Release 早于 cosign 签名启用，请升级到已签名版本" >&2
+        exit 1
+    fi
+    if ! "$COSIGN_BIN" verify-blob \
+        --bundle "$bundle" \
+        --certificate-identity-regexp "$COSIGN_IDENTITY_REGEXP" \
+        --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
+        "$file"; then
+        echo "gengxin: ${asset_name} cosign 签名校验失败，拒绝安装" >&2
+        exit 1
+    fi
+    echo "gengxin: ${asset_name} cosign 签名校验通过"
 }
 
 version_from_tag() {
@@ -245,6 +337,8 @@ echo "gengxin: 新版本号: ${TARGET_VERSION} (${TAG})"
 temp_dir=$(mktemp -d)
 trap 'rm -rf "$temp_dir"' EXIT HUP INT TERM
 
+ensure_cosign
+
 asset_exists() {
     code=$(curl -sS -o /dev/null -w '%{http_code}' -L --retry 2 \
         --proto '=https' --tlsv1.2 "$BASE/$1" || true)
@@ -256,10 +350,9 @@ download_verify() {
     dest=$2
 
     echo "gengxin: 下载 ${asset} ..."
-    curl -fL --retry 3 --proto '=https' --tlsv1.2 \
-        "$BASE/$asset" -o "$temp_dir/$asset"
-    curl -fL --retry 3 --proto '=https' --tlsv1.2 \
-        "$BASE/$asset.sha256" -o "$temp_dir/$asset.sha256"
+    download "$BASE/$asset" "$temp_dir/$asset" || exit 1
+    download "$BASE/$asset.sha256" "$temp_dir/$asset.sha256" || exit 1
+    verify_signature "$temp_dir/$asset"
 
     expected=$(awk '{print $1}' "$temp_dir/$asset.sha256")
     actual=$(sha256_of "$temp_dir/$asset")

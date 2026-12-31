@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 concurrency:
   group: atom-release
@@ -78,6 +79,11 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: "v3.1.7"
+
       - name: Add Apple targets
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
@@ -92,11 +98,21 @@ jobs:
           mkdir -p dist
           cp atom/target/aarch64-apple-darwin/release/atom dist/atom-darwin-arm64
           cp atom/target/x86_64-apple-darwin/release/atom dist/atom-darwin-x86_64
+          cp atom/install.sh dist/install.sh
           cd dist
           shasum -a 256 atom-darwin-arm64 > atom-darwin-arm64.sha256
           shasum -a 256 atom-darwin-x86_64 > atom-darwin-x86_64.sha256
           cat atom-darwin-arm64.sha256
           cat atom-darwin-x86_64.sha256
+
+      - name: Sign release assets with cosign
+        run: |
+          set -euo pipefail
+          for file in dist/*; do
+            [ -f "$file" ] || continue
+            cosign sign-blob --yes --bundle "${file}.sigstore.json" "$file"
+          done
+          ls -la dist
 
       - name: Publish release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
@@ -107,5 +123,9 @@ jobs:
           files: |
             dist/atom-darwin-arm64
             dist/atom-darwin-arm64.sha256
+            dist/atom-darwin-arm64.sigstore.json
             dist/atom-darwin-x86_64
             dist/atom-darwin-x86_64.sha256
+            dist/atom-darwin-x86_64.sigstore.json
+            dist/install.sh
+            dist/install.sh.sigstore.json
