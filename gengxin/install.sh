@@ -116,19 +116,34 @@ resolve_latest_tag() {
         echo "gengxin: 无法查询最新 release" >&2
         exit 1
     }
+    # GitHub Releases 接口顺序不保证按时间，按语义化版本取最大值
     tag=$(printf '%s\n' "$json" | awk -v p="$prefix" '
         /"tag_name":/ {
             sub(/.*"tag_name"[[:space:]]*:[[:space:]]*"/, "")
             sub(/".*/, "")
-            if (index($0, p) == 1) { print $0; exit }
-        }')
+            if (index($0, p) == 1) {
+                ver = substr($0, length(p) + 1)
+                if (ver ~ /^[0-9]+\.[0-9]+\.[0-9]+$/) {
+                    split(ver, a, ".")
+                    key = sprintf("%09d.%09d.%09d", a[1], a[2], a[3])
+                    if (key > best) { best = key; best_tag = $0 }
+                }
+            }
+        }
+        END { if (best_tag != "") print best_tag }')
     if [ -z "$tag" ]; then
         tag=$(printf '%s\n' "$json" | awk '
             /"tag_name":/ {
                 sub(/.*"tag_name"[[:space:]]*:[[:space:]]*"/, "")
                 sub(/".*/, "")
-                if ($0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) { print $0; exit }
-            }')
+                if ($0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) {
+                    ver = substr($0, 2)
+                    split(ver, a, ".")
+                    key = sprintf("%09d.%09d.%09d", a[1], a[2], a[3])
+                    if (key > best) { best = key; best_tag = $0 }
+                }
+            }
+            END { if (best_tag != "") print best_tag }')
     fi
     if [ -z "$tag" ]; then
         echo "gengxin: 未找到 ${prefix}* 的 release" >&2
