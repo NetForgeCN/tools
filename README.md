@@ -165,7 +165,7 @@ atom --version
 如需对安装脚本本身先验签再执行，可固定到某个已签名 tag：
 
 ```sh
-TAG=atom-v0.1.8
+TAG=atom-v0.1.9
 BASE="https://github.com/NetForgeCN/tools/releases/download/${TAG}"
 curl -fsSL "$BASE/install.sh" -o /tmp/install.sh
 curl -fsSL "$BASE/install.sh.sigstore.json" -o /tmp/install.sh.sigstore.json

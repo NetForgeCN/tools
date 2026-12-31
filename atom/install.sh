@@ -67,10 +67,10 @@ done
 
 # macOS 自带 curl 在 --retry 遇到 404 时可能返回 0，需同时确认文件非空
 download() {
-    url=$1
-    dest=$2
-    if ! curl -fL --retry 3 --proto '=https' --tlsv1.2 "$url" -o "$dest" || [ ! -s "$dest" ]; then
-        echo "atom: 下载失败: $url" >&2
+    dl_url=$1
+    dl_dest=$2
+    if ! curl -fL --retry 3 --proto '=https' --tlsv1.2 "$dl_url" -o "$dl_dest" || [ ! -s "$dl_dest" ]; then
+        echo "atom: 下载失败: $dl_url" >&2
         return 1
     fi
 }
