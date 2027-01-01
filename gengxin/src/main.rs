@@ -9,6 +9,7 @@ const UPDATER: update::Updater = update::Updater {
     program: "gengxin",
     tag_prefix: "gengxin-v",
     current_version: env!("CARGO_PKG_VERSION"),
+    suite: true,
 };
 
 const BUILD_SCRIPT: &str = "scripts/build.sh";

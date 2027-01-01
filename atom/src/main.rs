@@ -29,6 +29,7 @@ const UPDATER: update::Updater = update::Updater {
     program: "atom",
     tag_prefix: "atom-v",
     current_version: VERSION,
+    suite: false,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

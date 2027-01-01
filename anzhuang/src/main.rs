@@ -12,6 +12,7 @@ const UPDATER: update::Updater = update::Updater {
     program: "anzhuang",
     tag_prefix: "gengxin-v",
     current_version: env!("CARGO_PKG_VERSION"),
+    suite: true,
 };
 
 const KIT_NAME: &str = "buddycompile";

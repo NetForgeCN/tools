@@ -26,6 +26,8 @@ pub struct Updater {
     pub program: &'static str,
     pub tag_prefix: &'static str,
     pub current_version: &'static str,
+    /// 是否一次升级整套工具（gengxin 系列为 true，atom 为 false）
+    pub suite: bool,
 }
 
 struct TempDir(PathBuf);
@@ -308,8 +310,9 @@ pub fn run(u: &Updater) -> ExitCode {
     let remote = &latest[u.tag_prefix.len()..];
     println!("{}: 当前版本: {}", u.program, u.current_version);
     println!("{}: 新版本号: {} ({})", u.program, remote, latest);
+    let scope = if u.suite { "整套工具" } else { u.program };
     if remote == u.current_version {
-        println!("{}: 已是最新版本，仍将重新校验并安装整套工具", u.program);
+        println!("{}: 已是最新版本，仍将重新校验并安装{scope}", u.program);
     }
 
     let dir = match self_dir(u.program) {
@@ -345,7 +348,7 @@ pub fn run(u: &Updater) -> ExitCode {
         return fail(u.program, e);
     }
 
-    println!("{}: 执行已验签的安装脚本，升级整套工具 ...", u.program);
+    println!("{}: 执行已验签的安装脚本，升级{scope} ...", u.program);
     let status = Command::new("sh")
         .arg(&installer)
         .args([
