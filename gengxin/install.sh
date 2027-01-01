@@ -102,22 +102,22 @@ download() {
     fi
 }
 
-# cosign 为必需依赖：优先显式指定，其次 PATH，否则自动下载固定版本并校验哈希
-ensure_cosign() {
-    if [ -n "${COSIGN_BIN:-}" ]; then
-        if [ ! -x "$COSIGN_BIN" ]; then
-            echo "gengxin: COSIGN_BIN 不可执行: $COSIGN_BIN" >&2
-            exit 1
-        fi
-        echo "gengxin: 使用指定 cosign: $COSIGN_BIN"
-        return
+# 仅当文件哈希与内置官方 SHA256 一致时才写入缓存，失败静默降级
+cache_cosign_from() {
+    [ -n "$cosign_cached" ] || return 0
+    [ "$(sha256_of "$1")" = "$cosign_sha" ] || return 0
+    mkdir -p "$cosign_cache_dir" 2>/dev/null || return 0
+    cp "$1" "${cosign_cached}.tmp.$$" 2>/dev/null || return 0
+    if chmod +x "${cosign_cached}.tmp.$$" 2>/dev/null \
+        && mv -f "${cosign_cached}.tmp.$$" "$cosign_cached" 2>/dev/null; then
+        echo "gengxin: cosign 已缓存到 ${cosign_cached}（后续升级直接复用）"
+    else
+        rm -f "${cosign_cached}.tmp.$$"
     fi
-    if command -v cosign >/dev/null 2>&1; then
-        COSIGN_BIN=$(command -v cosign)
-        echo "gengxin: 使用系统 cosign: $COSIGN_BIN"
-        return
-    fi
+}
 
+# cosign 为必需依赖：优先显式指定，其次 PATH，其次持久化缓存，否则自动下载并校验哈希
+ensure_cosign() {
     case "$(uname -s):$(uname -m)" in
         Darwin:arm64)
             cosign_asset="cosign-darwin-arm64"
@@ -132,9 +132,46 @@ ensure_cosign() {
             cosign_asset="cosign-linux-arm64"
             cosign_sha="c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977" ;;
         *)
-            echo "gengxin: 未找到 cosign，且当前平台不支持自动下载；请安装 cosign 或设置 COSIGN_BIN" >&2
-            exit 1 ;;
+            cosign_asset=""
+            cosign_sha="" ;;
     esac
+
+    if [ -n "${COSIGN_CACHE_DIR:-}" ]; then
+        cosign_cache_dir=$COSIGN_CACHE_DIR
+    else
+        cosign_cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/netforge-tools"
+    fi
+    if [ -n "$cosign_asset" ]; then
+        cosign_cached="$cosign_cache_dir/cosign-${COSIGN_VERSION}-${cosign_asset}"
+    else
+        cosign_cached=""
+    fi
+
+    if [ -n "${COSIGN_BIN:-}" ]; then
+        if [ ! -x "$COSIGN_BIN" ]; then
+            echo "gengxin: COSIGN_BIN 不可执行: $COSIGN_BIN" >&2
+            exit 1
+        fi
+        echo "gengxin: 使用指定 cosign: $COSIGN_BIN"
+        cache_cosign_from "$COSIGN_BIN"
+        return
+    fi
+    if command -v cosign >/dev/null 2>&1; then
+        COSIGN_BIN=$(command -v cosign)
+        echo "gengxin: 使用系统 cosign: $COSIGN_BIN"
+        cache_cosign_from "$COSIGN_BIN"
+        return
+    fi
+    if [ -n "$cosign_cached" ] && [ -x "$cosign_cached" ] \
+        && [ "$(sha256_of "$cosign_cached")" = "$cosign_sha" ]; then
+        echo "gengxin: 使用已缓存 cosign: $cosign_cached"
+        COSIGN_BIN="$cosign_cached"
+        return
+    fi
+    if [ -z "$cosign_asset" ]; then
+        echo "gengxin: 未找到 cosign，且当前平台不支持自动下载；请安装 cosign 或设置 COSIGN_BIN" >&2
+        exit 1
+    fi
 
     echo "gengxin: 未找到 cosign，自动下载 ${COSIGN_VERSION} (${cosign_asset}) ..."
     download "$COSIGN_BASE/$cosign_asset" "$temp_dir/cosign" || {
@@ -147,6 +184,7 @@ ensure_cosign() {
         exit 1
     fi
     chmod +x "$temp_dir/cosign"
+    cache_cosign_from "$temp_dir/cosign"
     COSIGN_BIN="$temp_dir/cosign"
 }
 

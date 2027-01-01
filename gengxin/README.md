@@ -33,7 +33,7 @@ sh /tmp/gengxin-install.sh --rust-only      # 只装 Rust 版 gengxin
 
 Rust 版（`gengxin`、`anzhuang`）仅提供 Linux x86_64；shell 版任何有 `sh`/`git` 的系统都能用。可用 `--tag gengxin-vX.Y.Z` 指定版本、`--dir DIR` 指定安装目录、`--cosign-bin PATH` 指定 cosign 路径。
 
-下载资产会先经 cosign 验签（GitHub OIDC 无密钥签名）再核对 SHA256。cosign 为必需依赖：使用 `--cosign-bin` / `COSIGN_BIN`、系统 PATH 中已有的 `cosign`，或由脚本自动下载固定版本 v3.1.7 并校验哈希；详见根 README 的[签名与验签](../README.md#签名与验签)。
+下载资产会先经 cosign 验签（GitHub OIDC 无密钥签名）再核对 SHA256。cosign 为必需依赖：使用 `--cosign-bin` / `COSIGN_BIN`、系统 PATH 中已有的 `cosign`，或由脚本自动下载固定版本 v3.1.7 并校验哈希后持久化缓存（后续升级直接复用，不再重复下载）；详见根 README 的[签名与验签](../README.md#签名与验签)。
 
 每次执行都会对比本地版本：**首次执行即安装，再次执行即更新**，并打印当前版本、新版本号与本次操作（首次安装 / 更新 / 已是最新）；默认沿用已有安装位置，不会装出两份。
 

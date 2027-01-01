@@ -175,7 +175,7 @@ atom --version
 2. 下载该 tag 的 `install.sh` 与 `install.sh.sigstore.json`，先用 cosign 验签 `install.sh`（身份与 issuer 约束见 [签名与验签](#签名与验签)）；
 3. 以当前程序所在目录为 `--dir`，执行验过签的 `install.sh`；由它验签每个二进制、核对 SHA256 后原子替换安装（同目录临时文件 + `mv -f`，避免覆盖正在运行的程序触发 `ETXTBSY`）。
 
-cosign 依赖解析与安装脚本一致（`COSIGN_BIN` → PATH → 自动下载 v3.1.7 并校验哈希）。`atom update` 仅在目标目录不可写时自动提权；`gengxin` / `anzhuang` 保持普通用户执行。若本地是尚未内置 `update` 的旧版，请先用上方的 `curl | sh` 命令升级一次，之后即可直接 `update`。
+cosign 依赖解析与安装脚本一致（`COSIGN_BIN` → PATH → 自动下载 v3.1.7 并校验哈希后缓存复用）。`atom update` 仅在目标目录不可写时自动提权；`gengxin` / `anzhuang` 保持普通用户执行。若本地是尚未内置 `update` 的旧版，请先用上方的 `curl | sh` 命令升级一次，之后即可直接 `update`。
 
 ---
 
@@ -187,14 +187,16 @@ cosign 依赖解析与安装脚本一致（`COSIGN_BIN` → PATH → 自动下�
 
 1. `--cosign-bin PATH` 或 `COSIGN_BIN` 环境变量
 2. 系统 PATH 中的 `cosign`
-3. 自动下载 `sigstore/cosign` v3.1.7 对应平台二进制到临时目录，并用脚本内置的官方 SHA256 校验（macOS arm64/amd64、Linux x86_64/arm64）
+3. 自动下载 `sigstore/cosign` v3.1.7 对应平台二进制（macOS arm64/amd64、Linux x86_64/arm64），用脚本内置的官方 SHA256 校验后**持久化缓存**，后续安装/升级直接复用，不再重复下载
+
+自动下载的 cosign 默认缓存在 `${XDG_CACHE_HOME:-$HOME/.cache}/netforge-tools/cosign-v3.1.7-cosign-<平台>`，可用 `COSIGN_CACHE_DIR` 指定其它目录；每次命中缓存前都会重算 SHA256，不匹配则重新下载。缓存目录不可写时自动降级为临时目录（当次仍会下载，但安装不受影响）。如需清理：`rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/netforge-tools"`。
 
 验签约束：`--certificate-oidc-issuer https://token.actions.githubusercontent.com`，身份正则为 `^https://github.com/NetForgeCN/tools/\.github/workflows/release-(atom|gengxin)\.yml@refs/(heads/main|tags/(atom|gengxin)-v[0-9]+\.[0-9]+\.[0-9]+)$`。启用签名之前的旧 Release 无 bundle，安装脚本会拒绝并提示升级。
 
 如需对安装脚本本身先验签再执行，可固定到某个已签名 tag：
 
 ```sh
-TAG=atom-v0.1.9
+TAG="atom-v0.1.11"   # 或任意已签名的 release tag
 BASE="https://github.com/NetForgeCN/tools/releases/download/${TAG}"
 curl -fsSL "$BASE/install.sh" -o /tmp/install.sh
 curl -fsSL "$BASE/install.sh.sigstore.json" -o /tmp/install.sh.sigstore.json

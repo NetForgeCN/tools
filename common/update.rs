@@ -194,10 +194,28 @@ fn sha256_of(path: &Path) -> Option<String> {
     None
 }
 
+fn cosign_cache_dir() -> Option<PathBuf> {
+    if let Some(dir) = env::var_os("COSIGN_CACHE_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    let base = env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
+    Some(base.join("netforge-tools"))
+}
+
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .metadata()
+            .map(|m| m.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+}
+
 fn ensure_cosign(program: &str, temp: &TempDir) -> Result<PathBuf, String> {
     if let Some(path) = env::var_os("COSIGN_BIN") {
         let path = PathBuf::from(path);
-        if !path.is_file() || path.metadata().map(|m| m.permissions().mode() & 0o111 == 0).unwrap_or(false) {
+        if !is_executable(&path) {
             return Err(format!("COSIGN_BIN 不可执行: {}", path.display()));
         }
         println!("{program}: 使用指定 cosign: {}", path.display());
@@ -234,6 +252,14 @@ fn ensure_cosign(program: &str, temp: &TempDir) -> Result<PathBuf, String> {
         }
     };
 
+    let cached = cosign_cache_dir().map(|dir| dir.join(format!("cosign-{COSIGN_VERSION}-{asset}")));
+    if let Some(path) = &cached {
+        if is_executable(path) && sha256_of(path).as_deref() == Some(expected) {
+            println!("{program}: 使用已缓存 cosign: {}", path.display());
+            return Ok(path.clone());
+        }
+    }
+
     println!("{program}: 未找到 cosign，自动下载 {COSIGN_VERSION} ({asset}) ...");
     let dest = temp.path().join("cosign");
     download(&format!("{COSIGN_BASE}/{asset}"), &dest)?;
@@ -245,6 +271,30 @@ fn ensure_cosign(program: &str, temp: &TempDir) -> Result<PathBuf, String> {
     }
     fs::set_permissions(&dest, fs::Permissions::from_mode(0o755))
         .map_err(|e| format!("无法设置 cosign 可执行权限: {e}"))?;
+
+    if let Some(path) = &cached {
+        if let Some(parent) = path.parent() {
+            let staged = parent.join(format!(".cosign-{}.tmp", std::process::id()));
+            let stored = fs::create_dir_all(parent)
+                .ok()
+                .and_then(|_| fs::copy(&dest, &staged).ok())
+                .and_then(|_| {
+                    fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
+                        .map_err(|_| ())
+                        .ok()?;
+                    fs::rename(&staged, path).ok()
+                });
+            let _ = fs::remove_file(&staged);
+            if stored.is_some() {
+                println!("{program}: cosign 已缓存到 {}（后续升级直接复用）", path.display());
+                return Ok(path.clone());
+            }
+            println!(
+                "{program}: 无法写入缓存目录 {}，本次使用临时 cosign",
+                parent.display()
+            );
+        }
+    }
     Ok(dest)
 }
 
@@ -413,6 +463,17 @@ mod tests {
         assert_eq!(
             parse_latest_tag(json, "gengxin-v").as_deref(),
             Some("gengxin-v0.1.13")
+        );
+    }
+
+    #[test]
+    fn is_executable_checks_regular_files() {
+        assert!(is_executable(Path::new("/bin/sh")));
+        assert!(!is_executable(Path::new("/etc/hosts")));
+        assert!(!is_executable(Path::new("/definitely/not/exist")));
+        assert_eq!(
+            format!("cosign-{COSIGN_VERSION}-cosign-linux-amd64"),
+            "cosign-v3.1.7-cosign-linux-amd64"
         );
     }
 }
