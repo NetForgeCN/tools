@@ -363,7 +363,14 @@ download_verify() {
         exit 1
     fi
     echo "gengxin: $asset SHA256 校验通过"
-    install -m 0755 "$temp_dir/$asset" "$dest"
+    # 同目录临时文件 + mv 原子替换：避免升级时覆盖正在运行的二进制触发 ETXTBSY
+    tmp_dest="${dest}.new.$$"
+    if ! install -m 0755 "$temp_dir/$asset" "$tmp_dest"; then
+        rm -f "$tmp_dest"
+        echo "gengxin: 写入失败: $dest" >&2
+        exit 1
+    fi
+    mv -f "$tmp_dest" "$dest"
 }
 
 INSTALL_GENGXIN_SH=0

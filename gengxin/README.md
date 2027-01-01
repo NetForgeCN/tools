@@ -9,6 +9,7 @@
 
 - `gengxin build`（默认）：`cd ~/buddycompile` → `git pull` → `sh scripts/build.sh --update ../openwrt 8` → 检查 `~/openwrt/bin/targets/x86/64/` 是否存在
 - `gengxin sync`：只执行 `scripts/sync.sh ../openwrt`，同步源码树、注入包、刷新菜单，不编译
+- `gengxin update`：升级整套工具（`gengxin`、`gengxin-sh`、`anzhuang`），见 [自升级](../README.md#自升级)
 
 任一步失败立即退出。请用普通用户运行，不要 `sudo gengxin`。
 
@@ -43,8 +44,13 @@ gengxin
 gengxin sync
 gengxin-sh
 gengxin-sh sync
+gengxin update                  # 升级整套工具（等价于 anzhuang update）
+gengxin -u                      # 等价写法
+gengxin --check-update          # 只检查是否有新版本
 gengxin --version
 ```
+
+`update` 会先按语义化版本取最新 `gengxin-v*` Release，下载并验签该版本的 `install.sh`，再以当前程序所在目录为 `--dir` 执行它；整套工具共用同一版本线，因此 `gengxin update` 与 `anzhuang update` 效果相同，不会造成版本错配。
 
 ## 自动发版
 

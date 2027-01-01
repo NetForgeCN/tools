@@ -1,3 +1,6 @@
+#[path = "../../common/update.rs"]
+mod update;
+
 mod core;
 mod sys;
 
@@ -22,12 +25,19 @@ const SAMPLE_DOMAINS: &[&str] = &[
 ];
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+const UPDATER: update::Updater = update::Updater {
+    program: "atom",
+    tag_prefix: "atom-v",
+    current_version: VERSION,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
     Apply,
     Status,
     Restore,
     Uninstall,
+    Update,
     Help,
     Version,
 }
@@ -41,6 +51,7 @@ struct Options {
     force: bool,
     no_check: bool,
     dry_run: bool,
+    check_only: bool,
 }
 
 fn state_dir() -> String {
@@ -60,8 +71,11 @@ fn usage() {
     println!("  status           查看期望状态 vs 实际状态、漂移与连通性");
     println!("  restore          只撤销网络改动，保留程序");
     println!("  uninstall        先 restore，再把二进制移到备份目录");
+    println!("  update           升级 atom 到最新 Release");
     println!();
     println!("选项:");
+    println!("  -u, --update          等价于 update");
+    println!("  --check-update        只检查是否有新版本，不下载不安装");
     println!("  --service <名称>       手动指定网络服务（默认自动定位）");
     println!("  --fakeip-cidr <CIDR>   手动指定 FakeIP 网段（默认从 DNS 探测推导）");
     println!("  --force               允许覆盖外部修改或冲突路由");
@@ -80,6 +94,7 @@ fn parse_args() -> Result<Options, String> {
         force: false,
         no_check: false,
         dry_run: false,
+        check_only: false,
     };
     let args: Vec<String> = env::args().skip(1).collect();
     let mut i = 0;
@@ -94,6 +109,8 @@ fn parse_args() -> Result<Options, String> {
                 opts.action = Action::Version;
                 return Ok(opts);
             }
+            "update" | "-u" | "--update" => opts.action = Action::Update,
+            "--check-update" => opts.check_only = true,
             "--force" => opts.force = true,
             "--no-check" => opts.no_check = true,
             "--dry-run" => opts.dry_run = true,
@@ -131,6 +148,22 @@ fn parse_args() -> Result<Options, String> {
         return Err("apply 需要目标 IP".into());
     }
     Ok(opts)
+}
+
+fn dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".atom-write-test-{}", std::process::id()));
+    match fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&probe)
+    {
+        Ok(file) => {
+            drop(file);
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 fn ensure_root() {
@@ -596,21 +629,21 @@ fn uninstall() -> Result<(), String> {
     Ok(())
 }
 
-fn run() -> Result<(), String> {
-    let opts = parse_args()?;
+fn run(opts: &Options) -> Result<(), String> {
     if opts.dry_run {
         env::set_var("ATOM_DRY_RUN", "1");
     }
     match opts.action {
         Action::Help => usage(),
         Action::Version => println!("atom {}", VERSION),
+        Action::Update => unreachable!("update 在 main 中处理"),
         Action::Apply => {
             ensure_root();
-            apply(&opts)?;
+            apply(opts)?;
         }
         Action::Status => {
             ensure_root();
-            status(&opts)?;
+            status(opts)?;
         }
         Action::Restore => {
             ensure_root();
@@ -625,7 +658,35 @@ fn run() -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let opts = match parse_args() {
+        Ok(opts) => opts,
+        Err(e) => {
+            eprintln!("atom: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if opts.check_only {
+        return update::check(&UPDATER);
+    }
+    if opts.action == Action::Update {
+        // 仅当安装目录不可写时提权，避免无谓的 sudo 密码提示
+        let uid = Command::new("id")
+            .arg("-u")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        if uid.as_deref() != Some("0") {
+            let needs_root = match env::current_exe() {
+                Ok(exe) => !dir_writable(exe.parent().unwrap_or(Path::new("/"))),
+                Err(_) => true,
+            };
+            if needs_root {
+                ensure_root();
+            }
+        }
+        return update::run(&UPDATER);
+    }
+    match run(&opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("atom: {e}");

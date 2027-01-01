@@ -29,9 +29,13 @@ sh scripts/build.sh --stage build ../openwrt 8                            # 下�
 anzhuang                # 默认并行数 8
 anzhuang --jobs 16      # 指定并行数（1-128）
 anzhuang --dry-run      # 只做前置检查并打印计划，不改动系统
+anzhuang update         # 升级整套工具（等价于 gengxin update）
+anzhuang --check-update # 只检查是否有新版本
 anzhuang --version
 anzhuang --help
 ```
+
+`update` 升级整套 `gengxin-v*` 工具（`anzhuang`、`gengxin`、`gengxin-sh`），与 `gengxin update` 效果相同；详见根 README 的[自升级](../README.md#自升级)。
 
 请用普通用户运行，不要 `sudo anzhuang`；宿主依赖需要提权时由 `buddycompile/scripts/01-env.sh` 自行处理。
 

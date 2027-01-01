@@ -1,9 +1,18 @@
+#[path = "../../common/update.rs"]
+mod update;
+
 use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+
+const UPDATER: update::Updater = update::Updater {
+    program: "anzhuang",
+    tag_prefix: "gengxin-v",
+    current_version: env!("CARGO_PKG_VERSION"),
+};
 
 const KIT_NAME: &str = "buddycompile";
 const KIT_URL: &str = "https://github.com/NetForgeCN/buddycompile.git";
@@ -210,13 +219,18 @@ fn run_capture_in_dir(program: &str, args: &[&str], dir: &Path) -> Result<String
 }
 
 fn print_usage() {
-    println!("用法: anzhuang [选项]");
+    println!("用法: anzhuang [命令/选项]");
     println!();
     println!("在 Ubuntu 26 系列 x86_64 上从零一键安装 OpenWrt 编译环境并编译固件：");
     println!("  安装宿主依赖 → 拉取 buddycompile → 校验并使用 configs/user.config");
     println!("  → 拉取固定版本 OpenWrt 源码 → 注入包 → 编译整个固件");
     println!();
+    println!("命令:");
+    println!("  update         升级整套工具（anzhuang / gengxin / gengxin-sh）到最新 Release");
+    println!();
     println!("选项:");
+    println!("  -u, --update   等价于 update");
+    println!("  --check-update 只检查是否有新版本，不下载不安装");
     println!("  --jobs N       编译并行数（默认 8）");
     println!("  --dry-run      只做前置检查并打印将要执行的命令，不改动系统");
     println!("  -h, --help     显示帮助");
@@ -414,6 +428,8 @@ fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let mut jobs: u32 = 8;
     let mut dry_run = false;
+    let mut update_mode = false;
+    let mut check_only = false;
 
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -425,6 +441,8 @@ fn main() -> ExitCode {
                 println!("anzhuang {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
             }
+            Some("update") | Some("-u") | Some("--update") => update_mode = true,
+            Some("--check-update") => check_only = true,
             Some("--dry-run") => dry_run = true,
             Some("--jobs") => {
                 let Some(value) = args.next() else {
@@ -441,6 +459,14 @@ fn main() -> ExitCode {
             Some(other) => return fail(format!("未知参数: {other}")),
             None => return fail("参数无效"),
         }
+    }
+
+    if update_mode || check_only {
+        return if check_only {
+            update::check(&UPDATER)
+        } else {
+            update::run(&UPDATER)
+        };
     }
 
     anzhuang(jobs, dry_run)

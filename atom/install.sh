@@ -265,7 +265,14 @@ if ! mkdir -p "$INSTALL_DIR" 2>/dev/null || [ ! -w "$INSTALL_DIR" ]; then
     echo "atom:   curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/atom/install.sh | sh -s -- --dir \"\$HOME/.local/bin\"" >&2
     exit 1
 fi
-install -m 0755 "$temp_dir/$ASSET" "$INSTALL_DIR/atom"
+# 同目录临时文件 + mv 原子替换：避免升级时覆盖正在运行的二进制触发 ETXTBSY
+tmp_dest="$INSTALL_DIR/atom.new.$$"
+if ! install -m 0755 "$temp_dir/$ASSET" "$tmp_dest"; then
+    rm -f "$tmp_dest"
+    echo "atom: 写入失败: $INSTALL_DIR/atom" >&2
+    exit 1
+fi
+mv -f "$tmp_dest" "$INSTALL_DIR/atom"
 echo "atom: 已安装到 $INSTALL_DIR/atom（版本 ${TARGET_VERSION}）"
 
 case ":$PATH:" in

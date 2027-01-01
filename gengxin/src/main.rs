@@ -1,6 +1,15 @@
+#[path = "../../common/update.rs"]
+mod update;
+
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+
+const UPDATER: update::Updater = update::Updater {
+    program: "gengxin",
+    tag_prefix: "gengxin-v",
+    current_version: env!("CARGO_PKG_VERSION"),
+};
 
 const BUILD_SCRIPT: &str = "scripts/build.sh";
 const SYNC_SCRIPT: &str = "scripts/sync.sh";
@@ -64,19 +73,23 @@ fn sync_tree(build_dir: &Path) -> Result<(), String> {
 }
 
 fn print_usage() {
-    println!("用法: gengxin [命令]");
+    println!("用法: gengxin [命令] [选项]");
     println!();
     println!("命令（省略时默认为 build）:");
     println!("  build        同步 + 编译：git pull、注入包、规范化 .config、编译，");
     println!("               然后检查 ~/openwrt/bin/targets/x86/64 是否存在");
     println!("  sync         只同步：git pull 本库，重新注入包到 ~/openwrt 并刷新菜单缓存，不编译");
+    println!("  update       升级整套工具（gengxin / gengxin-sh / anzhuang）到最新 Release");
     println!();
     println!("选项:");
-    println!("  -h, --help     显示帮助");
-    println!("  -V, --version  显示版本");
+    println!("  -u, --update  等价于 update");
+    println!("  --check-update 只检查是否有新版本，不下载不安装");
+    println!("  -h, --help    显示帮助");
+    println!("  -V, --version 显示版本");
     println!();
     println!("说明: buddycompile 的包是注入到 ~/openwrt 源码树的。只 git pull buddycompile");
     println!("      不会更新源码树，make menuconfig 仍看不到新包；请先运行 gengxin sync。");
+    println!("      update 会验签官方 install.sh 后执行，与首次安装共用同一套签名与校验。");
 }
 
 fn build() -> ExitCode {
@@ -139,24 +152,50 @@ fn sync_only() -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let mut args = env::args_os().skip(1);
-    let first = args.next();
+    let args: Vec<String> = env::args().skip(1).collect();
+    let mut action = "build";
+    let mut check_only = false;
 
-    match first.as_ref().and_then(|arg| arg.to_str()) {
-        None | Some("build") => build(),
-        Some("sync") => sync_only(),
-        Some("--help") | Some("-h") => {
-            print_usage();
-            ExitCode::SUCCESS
+    for arg in &args {
+        match arg.as_str() {
+            "build" | "sync" | "update" | "-u" | "--update" | "--check-update" => {
+                if arg == "update" || arg == "-u" || arg == "--update" {
+                    action = "update";
+                } else if arg == "--check-update" {
+                    check_only = true;
+                    if action == "build" {
+                        action = "update";
+                    }
+                } else {
+                    action = arg;
+                }
+            }
+            "--help" | "-h" => {
+                print_usage();
+                return ExitCode::SUCCESS;
+            }
+            "--version" | "-V" => {
+                println!("gengxin {}", env!("CARGO_PKG_VERSION"));
+                return ExitCode::SUCCESS;
+            }
+            other => {
+                eprintln!("gengxin: 未知参数: {other}");
+                print_usage();
+                return ExitCode::FAILURE;
+            }
         }
-        Some("--version") | Some("-V") => {
-            println!("gengxin {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
+    }
+
+    match action {
+        "build" => build(),
+        "sync" => sync_only(),
+        "update" => {
+            if check_only {
+                update::check(&UPDATER)
+            } else {
+                update::run(&UPDATER)
+            }
         }
-        Some(other) => {
-            eprintln!("gengxin: 未知参数: {other}");
-            print_usage();
-            ExitCode::FAILURE
-        }
+        _ => unreachable!(),
     }
 }

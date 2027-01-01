@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "atom/**"
+      - "common/**"
       - ".github/workflows/release-atom.yml"
     tags:
       - "atom-v*"
@@ -46,8 +47,9 @@ jobs:
                 | head -n 1 \
                 | sed 's/^v//')
             else
-              LATEST=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
-                --json tagName --jq '[.[] | select(.tagName | startswith("atom-v"))] | .[0].tagName // ""' || true)
+              # GitHub Releases 接口返回顺序不保证按时间，按语义化版本取最大值
+              LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                --jq '[.[] | .tag_name | select(startswith("atom-v")) | select(test("^atom-v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(split("v")[1] | split(".") | map(tonumber)) | last // ""' || true)
 
               if [[ "$LATEST" =~ ^atom-v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
                 MAJOR="${BASH_REMATCH[1]}"

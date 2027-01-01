@@ -7,6 +7,7 @@
 - [gengxin — OpenWrt 编译与同步](#gengxin)
 - [anzhuang — Ubuntu 26 一键安装并编译 OpenWrt 固件](#anzhuang)
 - [atom — macOS FakeIP 分流临时切换](#atom)
+- [自升级](#自升级)
 - [签名与验签](#签名与验签)
 
 ---
@@ -17,6 +18,7 @@
 
 - `gengxin build`（默认）：`cd ~/buddycompile` → `git pull` → `sh scripts/build.sh --update ../openwrt 8` → 检查 `~/openwrt/bin/targets/x86/64/` 是否存在
 - `gengxin sync`：只执行 `scripts/sync.sh ../openwrt`，同步源码树、注入包、刷新菜单，不编译
+- `gengxin update`（或 `gengxin -u` / `gengxin --update`）：升级整套工具，见 [自升级](#自升级)
 
 任一步失败立即退出。请用普通用户运行，不要 `sudo gengxin`。
 
@@ -37,6 +39,8 @@ gengxin
 gengxin sync
 gengxin-sh
 gengxin-sh sync
+gengxin update                 # 升级整套工具（gengxin / gengxin-sh / anzhuang）
+gengxin --check-update         # 只检查是否有新版本
 gengxin --version
 ```
 
@@ -80,6 +84,8 @@ curl -fsSL https://raw.githubusercontent.com/NetForgeCN/tools/main/gengxin/insta
 anzhuang                # 默认并行数 8
 anzhuang --jobs 16      # 指定并行数（1-128）
 anzhuang --dry-run      # 只做前置检查并打印计划，不改动系统
+anzhuang update         # 升级整套工具（等价于 gengxin update）
+anzhuang --check-update # 只检查是否有新版本
 anzhuang --version
 ```
 
@@ -118,6 +124,8 @@ atom --dry-run 192.0.2.10          # 只推演变更，不实际修改系统
 atom status                           # 查看期望状态 vs 实际状态、漂移与连通性
 atom restore                          # 只撤销网络改动，保留程序
 atom uninstall                        # 先 restore，再移走二进制
+atom update                           # 升级 atom 到最新 Release
+atom --check-update                   # 只检查是否有新版本
 atom --version
 ```
 
@@ -147,6 +155,27 @@ atom --version
 ### 发版
 
 `.github/workflows/release-atom.yml` 独立运行，在 `macOS` 上构建 arm64/x86_64，按 `atom-vX.Y.Z` 发版，资产为 `atom-darwin-arm64`、`atom-darwin-x86_64`、对应 `.sha256` 与 `.sigstore.json`，以及 `install.sh` 与其签名。源码零第三方 crate，纯 Rust std；平台相关调用集中在 `src/sys/darwin.rs`，便于后续扩展其它平台。
+
+---
+
+## 自升级
+
+三个程序都内置 `update` 命令（也接受 `-u` / `--update`），`--check-update` 只查看最新版本、不下载不安装，不必再回 README 找升级命令：
+
+| 命令 | 升级范围 |
+|---|---|
+| `gengxin update` / `anzhuang update` | 整套 `gengxin-v*`：`gengxin`、`gengxin-sh`、`anzhuang` |
+| `atom update` | `atom-v*`：`atom` |
+
+`gengxin` 与 `anzhuang` 共用同一条 `gengxin-v*` 版本线、同一套 `install.sh` 与同一份 Release 签名，因此**执行其中任何一个的 `update` 都会把三个二进制一起升级**，避免同一台机器上出现版本错配；`atom` 是独立版本线，单独升级自己。
+
+自升级链路（不重复实现下载逻辑，也不放宽签名校验）：
+
+1. 查询 GitHub Releases，按语义化版本取该版本线最新 tag；
+2. 下载该 tag 的 `install.sh` 与 `install.sh.sigstore.json`，先用 cosign 验签 `install.sh`（身份与 issuer 约束见 [签名与验签](#签名与验签)）；
+3. 以当前程序所在目录为 `--dir`，执行验过签的 `install.sh`；由它验签每个二进制、核对 SHA256 后原子替换安装（同目录临时文件 + `mv -f`，避免覆盖正在运行的程序触发 `ETXTBSY`）。
+
+cosign 依赖解析与安装脚本一致（`COSIGN_BIN` → PATH → 自动下载 v3.1.7 并校验哈希）。`atom update` 仅在目标目录不可写时自动提权；`gengxin` / `anzhuang` 保持普通用户执行。若本地是尚未内置 `update` 的旧版，请先用上方的 `curl | sh` 命令升级一次，之后即可直接 `update`。
 
 ---
 
