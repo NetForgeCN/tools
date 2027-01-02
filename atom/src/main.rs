@@ -63,6 +63,10 @@ fn state_path() -> String {
     format!("{}/state.json", state_dir())
 }
 
+fn dry_run() -> bool {
+    env::var("ATOM_DRY_RUN").as_deref() == Ok("1")
+}
+
 fn usage() {
     println!("用法: atom [命令] [选项]");
     println!();
@@ -197,6 +201,10 @@ fn read_state() -> Option<State> {
 }
 
 fn write_state(state: &State) -> Result<(), String> {
+    if dry_run() {
+        println!("[dry-run] 将写入状态文件 {}", state_path());
+        return Ok(());
+    }
     let dir = state_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("无法创建 {dir}: {e}"))?;
     let tmp = format!("{dir}/.state.json.tmp");
@@ -214,6 +222,10 @@ fn write_state(state: &State) -> Result<(), String> {
 }
 
 fn remove_state() {
+    if dry_run() {
+        println!("[dry-run] 将删除状态文件 {}", state_path());
+        return;
+    }
     let _ = fs::remove_file(state_path());
 }
 
@@ -353,6 +365,108 @@ fn rollback(state: &State, remove_route: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SwitchAction {
+    /// 旧服务 DNS 仍指向旧网关，需自动还原为原 DNS
+    Restore,
+    /// 旧服务 DNS 已是原值，只需清理旧路由与状态
+    AlreadyRestored,
+    /// 旧服务 DNS 已被外部改动，不覆盖，中止并保留状态文件
+    ExternalChange,
+}
+
+fn classify_old_service_dns(st: &State, current_dns: &DnsMode) -> SwitchAction {
+    let expected = DnsMode::Servers(vec![st.target_ip.clone()]);
+    if *current_dns == expected {
+        SwitchAction::Restore
+    } else if *current_dns == st.original_dns {
+        SwitchAction::AlreadyRestored
+    } else {
+        SwitchAction::ExternalChange
+    }
+}
+
+fn derive_original_dns(
+    current_dns: &DnsMode,
+    expected_dns: &DnsMode,
+    existing_same_service: Option<&State>,
+) -> DnsMode {
+    if current_dns == expected_dns {
+        println!("atom: 检测到 DNS 已是 {expected_dns}，原 DNS 按 DHCP 自动处理");
+        DnsMode::Dhcp
+    } else if let Some(st) = existing_same_service {
+        if *current_dns == DnsMode::Servers(vec![st.target_ip.clone()]) {
+            st.original_dns.clone()
+        } else {
+            current_dns.clone()
+        }
+    } else {
+        current_dns.clone()
+    }
+}
+
+fn delete_route_if_ours(st: &State, routes: &[RouteEntry]) {
+    if !st.route_added_by_us {
+        return;
+    }
+    if let Some(old_cidr) = parse_cidr(&st.fakeip_cidr) {
+        if find_route(routes, old_cidr)
+            .map(|r| r.gateway == st.target_ip)
+            .unwrap_or(false)
+        {
+            println!("atom: 删除旧路由 {} → {}", st.fakeip_cidr, st.target_ip);
+            let _ = platform::delete_route(&st.fakeip_cidr, Some(&st.target_ip));
+        }
+    }
+}
+
+/// 服务切换时先安全还原旧服务，避免旧 DNS 指向失效网关且 original_dns 随状态覆盖丢失。
+/// 成功时已清理旧状态文件；失败时保持状态文件不变，由调用方中止 apply。
+fn restore_previous_service(
+    st: &State,
+    new_service: &str,
+    routes: &[RouteEntry],
+) -> Result<(), String> {
+    println!(
+        "atom: 检测到网络服务切换（{} → {}），先处理旧服务 {} 的残留配置",
+        st.service, new_service, st.service
+    );
+    let old_dns = platform::get_dns(&st.service).map_err(|e| {
+        format!(
+            "无法读取旧服务 {} 的 DNS（{e}），为避免覆盖外部配置或丢失原 DNS，已中止；状态文件保留原 DNS {}",
+            st.service, st.original_dns
+        )
+    })?;
+    match classify_old_service_dns(st, &old_dns) {
+        SwitchAction::Restore => {
+            println!("atom: 恢复旧服务 {} 的 DNS 为 {} ...", st.service, st.original_dns);
+            platform::set_dns(&st.service, &st.original_dns).map_err(|e| {
+                format!(
+                    "恢复旧服务 {} 的 DNS 失败（{e}），已中止且保留状态文件（原 DNS {}），可运行 atom restore --force 重试",
+                    st.service, st.original_dns
+                )
+            })?;
+            platform::flush_dns();
+            delete_route_if_ours(st, routes);
+            remove_state();
+            Ok(())
+        }
+        SwitchAction::AlreadyRestored => {
+            println!(
+                "atom: 旧服务 {} 的 DNS 已是原值 {}，无需还原",
+                st.service, st.original_dns
+            );
+            delete_route_if_ours(st, routes);
+            remove_state();
+            Ok(())
+        }
+        SwitchAction::ExternalChange => Err(format!(
+            "旧服务 {} 的 DNS 已被外部改为 {}（不再指向 {}），不自动覆盖；状态文件已保留原 DNS {}。如需继续切换，请先运行 atom restore --force 恢复旧服务，再重新执行 atom apply",
+            st.service, old_dns, st.target_ip, st.original_dns
+        )),
+    }
+}
+
 fn apply(opts: &Options) -> Result<(), String> {
     let target_ip_str = opts.target_ip.clone().expect("target IP checked");
     let target = parse_ipv4(&target_ip_str).ok_or_else(|| format!("无效 IPv4: {target_ip_str}"))?;
@@ -384,18 +498,20 @@ fn apply(opts: &Options) -> Result<(), String> {
         }
     }
 
-    let original_dns = if current_dns == expected_dns {
-        println!("atom: 检测到 DNS 已是 {target_ip_str}，原 DNS 按 DHCP 自动处理");
-        DnsMode::Dhcp
-    } else if let Some(ref st) = existing {
-        if st.service == svc.name && current_dns == DnsMode::Servers(vec![st.target_ip.clone()]) {
-            st.original_dns.clone()
-        } else {
-            current_dns.clone()
+    // 服务切换：必须先还原旧服务，再覆盖状态文件，否则旧服务 DNS 残留且原 DNS 永久丢失
+    let mut switch_handled = false;
+    if let Some(ref st) = existing {
+        if st.service != svc.name {
+            restore_previous_service(st, &svc.name, &current_routes)?;
+            switch_handled = true;
         }
-    } else {
-        current_dns.clone()
-    };
+    }
+
+    let original_dns = derive_original_dns(
+        &current_dns,
+        &expected_dns,
+        existing.as_ref().filter(|st| st.service == svc.name),
+    );
 
     let mut state = State {
         version: 1,
@@ -411,17 +527,9 @@ fn apply(opts: &Options) -> Result<(), String> {
     };
     write_state(&state)?;
 
-    if let Some(ref st) = existing {
-        if st.route_added_by_us {
-            if let Some(old_cidr) = parse_cidr(&st.fakeip_cidr) {
-                if find_route(&current_routes, old_cidr)
-                    .map(|r| r.gateway == st.target_ip)
-                    .unwrap_or(false)
-                {
-                    println!("atom: 删除旧路由 {} → {}", st.fakeip_cidr, st.target_ip);
-                    let _ = platform::delete_route(&st.fakeip_cidr, Some(&st.target_ip));
-                }
-            }
+    if !switch_handled {
+        if let Some(ref st) = existing {
+            delete_route_if_ours(st, &current_routes);
         }
     }
 
@@ -693,5 +801,77 @@ fn main() -> ExitCode {
             eprintln!("atom: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_state(service: &str, original_dns: DnsMode, target_ip: &str) -> State {
+        State {
+            version: 1,
+            platform: "darwin".into(),
+            service: service.into(),
+            interface: "en1".into(),
+            original_dns,
+            target_ip: target_ip.into(),
+            fakeip_cidr: "198.18.0.0/15".into(),
+            fakeip_samples: vec!["198.18.0.2".into(), "198.18.0.8".into()],
+            route_added_by_us: true,
+            applied_at: "2026-12-28T12:00:00+08:00".into(),
+        }
+    }
+
+    #[test]
+    fn switch_restores_old_service_dns_when_pointing_to_old_gateway() {
+        let st = sample_state(
+            "Wi-Fi",
+            DnsMode::Servers(vec!["192.0.2.53".into()]),
+            "192.0.2.10",
+        );
+        assert_eq!(
+            classify_old_service_dns(&st, &DnsMode::Servers(vec!["192.0.2.10".into()])),
+            SwitchAction::Restore
+        );
+    }
+
+    #[test]
+    fn switch_cleans_up_when_old_service_already_restored() {
+        let st = sample_state("Wi-Fi", DnsMode::Dhcp, "192.0.2.10");
+        assert_eq!(classify_old_service_dns(&st, &DnsMode::Dhcp), SwitchAction::AlreadyRestored);
+    }
+
+    #[test]
+    fn switch_refuses_to_overwrite_external_dns_change() {
+        let st = sample_state(
+            "Wi-Fi",
+            DnsMode::Servers(vec!["192.0.2.53".into()]),
+            "192.0.2.10",
+        );
+        assert_eq!(
+            classify_old_service_dns(&st, &DnsMode::Servers(vec!["198.51.100.1".into()])),
+            SwitchAction::ExternalChange
+        );
+    }
+
+    #[test]
+    fn original_dns_never_inherited_across_services() {
+        let old = sample_state(
+            "Wi-Fi",
+            DnsMode::Servers(vec!["192.0.2.53".into()]),
+            "192.0.2.10",
+        );
+        let current = DnsMode::Dhcp;
+        let expected = DnsMode::Servers(vec!["192.0.2.10".into()]);
+        // 服务切换后 existing_same_service 为 None，原 DNS 必须取新服务的当前值
+        assert_eq!(derive_original_dns(&current, &expected, None), DnsMode::Dhcp);
+
+        // 同一服务换目标 IP 重复 apply 时，沿用已记录的原 DNS
+        let new_expected = DnsMode::Servers(vec!["192.0.2.11".into()]);
+        assert_eq!(
+            derive_original_dns(&expected, &new_expected, Some(&old)),
+            old.original_dns
+        );
     }
 }

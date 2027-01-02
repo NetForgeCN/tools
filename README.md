@@ -144,6 +144,8 @@ atom --version
 
 `atom restore` 会把 DNS 恢复为原值（原 DHCP 则 `setdnsservers <服务> empty`，原手动则恢复原服务器列表），再删除由本程序添加的路由，最后删除状态文件。如果检测到系统当前值已被外部改动，默认拒绝强恢复，需加 `--force`。
 
+**切换网络服务后再次 `apply`**：程序会先检查状态文件记录的服务与当前服务是否不同。若不同，会先按旧状态还原旧服务 DNS、删除旧 FakeIP 路由并清理旧状态，再配置新服务；新服务的 `original_dns` 只取新服务自身的当前 DNS，不会误用旧服务的原值。若旧服务 DNS 已被外部改动或无法读取，为避免覆盖外部配置或丢失原 DNS，程序会中止并保留状态文件，提示先运行 `atom restore --force` 恢复旧服务后再重新 `apply`。
+
 `atom uninstall` 会先执行 `restore`，再把二进制移到 `~/.atom-uninstall-backup/<时间戳>/atom`（`atom/uninstall.sh` 行为一致）。`--dry-run` 可只推演变更、不改动系统；测试时还可用 `ATOM_STATE_DIR` 指定独立的状态目录。
 
 **注意**：`sudo route -n add` 是临时的（重启即失效），但 macOS 的 `networksetup -setdnsservers` 改的是网络服务的持久配置，重启后仍保留。因此纯手动模式下，电脑重启或网络切换后路由会消失而 DNS 还在，此时 `atom status` 会告警，人工执行 `atom restore` 或重新 `atom apply <IP>` 即可。本程序不安装 LaunchAgent、不常驻后台。
